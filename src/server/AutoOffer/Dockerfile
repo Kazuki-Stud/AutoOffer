@@ -14,6 +14,7 @@ RUN ./gradlew bootJar --no-daemon --no-configuration-cache -x test \
 FROM eclipse-temurin:26-jre AS runtime
 
 RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade apt libapt-pkg7.0 \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -g 1001 appgroup \
