@@ -201,10 +201,22 @@ export async function saveCoverLetter({
                                         title,
                                         plain_text,
                                         skill_ids = [],
+                                        file_name = undefined,
+                                        mime_type = undefined,
+                                        file_data = undefined,
+                                        clear_file = false,
                                       }) {
   const now = nowIso();
   return db.transaction('rw', db.cover_letters, async () => {
     const existing = id ? await db.cover_letters.get(id) : null;
+    let nextFileName = file_name !== undefined ? (file_name || null) : (existing?.file_name ?? null);
+    let nextMimeType = mime_type !== undefined ? (mime_type || null) : (existing?.mime_type ?? null);
+    let nextFileData = file_data !== undefined ? (file_data || null) : (existing?.file_data ?? null);
+    if (clear_file) {
+      nextFileName = null;
+      nextMimeType = null;
+      nextFileData = null;
+    }
     const record = {
       id: existing?.id ?? id ?? newId(),
       profile_id,
@@ -212,6 +224,9 @@ export async function saveCoverLetter({
       resume_id: resume_id ?? existing?.resume_id ?? null,
       title: String(title || existing?.title || 'Tailored Cover Letter').trim().slice(0, 150),
       plain_text: String(plain_text || '').trim(),
+      file_name: nextFileName,
+      mime_type: nextMimeType,
+      ...(nextFileData ? { file_data: nextFileData } : {}),
       skill_ids: Array.isArray(skill_ids) ? [...new Set(skill_ids)] : [],
       created_at: existing?.created_at ?? now,
       updated_at: now,

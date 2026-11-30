@@ -13,11 +13,6 @@
         @close="store.selectedVacancyForModal = null"
         @review-apply="openReviewApply"
         />
-        <ReviewApplyModal
-        v-if="store.reviewApplyVacancy"
-        :vacancy="store.reviewApplyVacancy"
-        @close="store.reviewApplyVacancy = null"
-        />
         <AiConsentModal v-if="store.consentRequest" />
         <ToastContainer />
     </div>
@@ -25,6 +20,7 @@
 
 <script setup>
 import { defineAsyncComponent, onMounted, onUnmounted } from 'vue';
+import { useRouter } from 'vue-router';
 import AppHeader from './components/AppHeader.vue';
 import ErrorBoundary from './components/ErrorBoundary.vue';
 import ToastContainer from './components/ToastContainer.vue';
@@ -33,15 +29,18 @@ import { registerGlobalHttpErrorHandler } from './services/httpClient.js';
 import { useAppStore } from './stores/appStore.js';
 
 const VacancyModal = defineAsyncComponent(() => import('./components/VacancyModal.vue'));
-const ReviewApplyModal = defineAsyncComponent(() => import('./components/ReviewApplyModal.vue'));
 const AiConsentModal = defineAsyncComponent(() => import('./components/AiConsentModal.vue'));
 
 const store = useAppStore();
+const router = useRouter();
+store.loading = true;
 useDeviceInfo();
 
 function openReviewApply(vacancy) {
     store.selectedVacancyForModal = null;
-    store.reviewApplyVacancy = vacancy;
+    if (vacancy?.id) {
+        router.push(`/apply/${vacancy.id}`);
+    }
 }
 
 function onBridgeMessage(event) {

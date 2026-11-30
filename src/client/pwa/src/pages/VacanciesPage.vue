@@ -85,7 +85,7 @@
                             >
                                 <span>Open original</span>
                             </a>
-                            <button type="button" class="secondary-btn btn-xs" @click.stop="store.reviewApplyVacancy = item">
+                            <button type="button" class="secondary-btn btn-xs" @click.stop="openReviewApply(item)">
                                 Review &amp; Apply
                             </button>
                         </div>
@@ -118,12 +118,14 @@
 
 <script setup>
 import { computed, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import HotwordsChart from '../components/HotwordsChart.vue';
 import { APPLICATION_STATUSES } from '../models/constants.js';
 import { useAppStore } from '../stores/appStore.js';
 import { formatDate, isSafeHttpUrl } from '../utils/helpers.js';
 
 const store = useAppStore();
+const router = useRouter();
 const layout = ref(localStorage.getItem('ao_vacancies_layout') === 'list' ? 'list' : 'grid');
 const filterText = ref('');
 const sourceFilter = ref('');
@@ -142,6 +144,10 @@ function resetFilters() {
     appStatusFilter.value = '';
     dateFilter.value = 'all';
     sortBy.value = 'posted_desc';
+}
+
+function openReviewApply(item) {
+    if (item?.id) router.push(`/apply/${item.id}`);
 }
 
 function skillsFor(item) {

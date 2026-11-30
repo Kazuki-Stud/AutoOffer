@@ -82,7 +82,6 @@ export const useAppStore = defineStore('app', {
         },
 
         selectedVacancyForModal: null,
-        reviewApplyVacancy: null,
         consentRequest: null,
     }),
 
@@ -514,8 +513,10 @@ export const useAppStore = defineStore('app', {
         },
 
         async saveResume(payload, pendingFile) {
+            const profileId = payload.profile_id || this.activeProfileId || (await ensureDefaultProfile()).id;
+            this.activeProfileId = profileId;
             if (this.isExtensionConnected) {
-                const saved = await callExtension('save_resume', { resume: { ...payload, ...(pendingFile || {}) } });
+                const saved = await callExtension('save_resume', { resume: { ...payload, profile_id: profileId, ...(pendingFile || {}) } });
                 this.activeResumeId = saved.id;
             } else {
                 const now = nowIso();
@@ -534,7 +535,7 @@ export const useAppStore = defineStore('app', {
                 }
                 const rec = {
                     id: payload.id || newId(),
-                    profile_id: this.activeProfileId,
+                    profile_id: profileId,
                     title: payload.title,
                     summary: payload.summary || null,
                     plain_text: payload.plain_text,

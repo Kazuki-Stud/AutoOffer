@@ -9,7 +9,9 @@ import { seedDatabase } from '../../extension/database/seed.js';
 import ErrorBoundary from '../src/components/ErrorBoundary.vue';
 import VacancyModal from '../src/components/VacancyModal.vue';
 import ApplicationsPage from '../src/pages/ApplicationsPage.vue';
+import ReviewApplyPage from '../src/pages/ReviewApplyPage.vue';
 import VacanciesPage from '../src/pages/VacanciesPage.vue';
+import { analyzeVacancyAndResume } from '../src/services/vacancyAnalyzer.js';
 import { useAppStore } from '../src/stores/appStore.js';
 
 describe('PWA Component & Page Offline Unit Tests', () => {
@@ -209,4 +211,111 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         expect(store.jobs).toHaveLength(1);
         expect(store.jobs[0].title).toBe('Reactive Proxy Job');
 });
+
+    it('vacancyAnalyzer computes covered/missing skills, cues, and readiness checks', () => {
+        const vacancy = {
+            id: '00000000-0000-4000-8000-000000000601',
+            full_position_name: 'Senior Backend Engineer (Remote)',
+            description: 'Requires 5+ years of Java, PostgreSQL, Docker, and Kubernetes experience.',
+        };
+        const resume = {
+            id: '00000000-0000-4000-8000-000000000602',
+            title: 'Java Developer Resume',
+            plain_text: 'Experienced engineer working with Java and PostgreSQL in production.',
+            skills: ['Java', 'PostgreSQL'],
+            file_name: 'resume.pdf',
+        };
+        const result = analyzeVacancyAndResume(vacancy, resume, {
+            profile: { first_name: 'Ada', last_name: 'Lovelace', email: 'ada@example.com' },
+            coverLetterText: 'Dear Hiring Team...',
+        });
+        expect(result.coveredSkills).toEqual(['Java', 'PostgreSQL']);
+        expect(result.missingSkills).toEqual(['Docker', 'Kubernetes']);
+        expect(result.skillCoverage).toBe(50);
+        expect(result.seniorityCues).toContain('Senior');
+        expect(result.workFormatCues).toContain('Remote');
+        expect(result.readiness.every((r) => r.ok)).toBe(true);
+    });
+
+    it('ReviewApplyPage supports uploading resume & cover letter, running analyzer & matcher, and submitting', async () => {
+        const vacancy = {
+            id: '00000000-0000-4000-8000-000000000701',
+            platform_id: '10000000-0000-4000-8000-000000000001',
+            source_host: null,
+            full_position_name: 'Full Stack TypeScript Engineer',
+            description: 'Build Vue and Node.js services with PostgreSQL and Docker.',
+            url: 'https://www.indeed.com/viewjob?jk=701',
+            sync_level: 'none',
+            source: 'manual',
+            status: 'complete',
+            skill_ids: [],
+            created_at: '2026-11-24T10:00:00.000Z',
+            updated_at: '2026-11-24T10:00:00.000Z',
+        };
+        await db.local_vacancies.put(vacancy);
+
+        const router = createRouter({
+            history: createMemoryHistory(),
+            routes: [
+                { path: '/vacancies', component: { template: '<div />' } },
+                { path: '/apply/:vacancyId?', name: 'apply', component: ReviewApplyPage },
+                { path: '/applications', component: { template: '<div />' } },
+            ],
+        });
+        await router.push(`/apply/${vacancy.id}`);
+        await router.isReady();
+
+        const store = useAppStore();
+        await store.loadProfiles();
+        await store.refreshDisplay();
+
+        const wrapper = mount(ReviewApplyPage, {
+            global: { plugins: [router] },
+        });
+        await nextTick();
+        expect(wrapper.text()).toContain('Full Stack TypeScript Engineer');
+
+        const resumeFile = new File(['TypeScript, Vue, Node.js, PostgreSQL specialist'], 'ts-cv.txt', {
+            type: 'text/plain',
+        });
+        resumeFile.text = async () => 'TypeScript, Vue, Node.js, PostgreSQL specialist';
+        const resumeInput = wrapper.find('input[aria-label="Upload resume file"]');
+        Object.defineProperty(resumeInput.element, 'files', { value: [resumeFile], configurable: true });
+        await resumeInput.trigger('change');
+        await vi.waitFor(() => {
+            expect(wrapper.find('.upload-panel').exists()).toBe(true);
+        });
+        await wrapper.find('.upload-panel .primary-btn').trigger('click');
+        await vi.waitFor(() => {
+            expect(store.profileResumes).toHaveLength(1);
+        });
+
+        const analyzerBtn = wrapper.findAll('button').find((b) => b.text().includes('Run Analyzer'));
+        await analyzerBtn.trigger('click');
+        expect(wrapper.text()).toContain('Local Cosine Score');
+        expect(wrapper.text()).toContain('Covered Vacancy Skills');
+
+        const matcherBtn = wrapper.findAll('button').find((b) => b.text().includes('Run Matcher'));
+        await matcherBtn.trigger('click');
+        await vi.waitFor(() => {
+            expect(wrapper.text()).toContain('Overlap');
+        });
+
+        const coverFile = new File(['Dear Hiring Team, I bring strong TypeScript and Vue skills.'], 'cover.txt', {
+            type: 'text/plain',
+        });
+        coverFile.text = async () => 'Dear Hiring Team, I bring strong TypeScript and Vue skills.';
+        const coverInput = wrapper.find('input[aria-label="Upload cover letter file"]');
+        Object.defineProperty(coverInput.element, 'files', { value: [coverFile], configurable: true });
+        await coverInput.trigger('change');
+        await vi.waitFor(() => {
+            expect(wrapper.find('#apply-letter-textarea').element.value).toContain('strong TypeScript and Vue skills');
+        });
+
+        const submitBtn = wrapper.findAll('button').find((b) => b.text().includes('Confirm and Submit'));
+        await submitBtn.trigger('click');
+        await vi.waitFor(async () => {
+            expect(await db.applications.count()).toBe(1);
+        });
+    });
 });

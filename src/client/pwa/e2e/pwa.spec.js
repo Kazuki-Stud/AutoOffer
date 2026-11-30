@@ -238,30 +238,27 @@ for (const vp of MODAL_VIEWPORTS) {
 
         await page.locator('.vacancy-title-btn').first().click();
         await vacancyCard.locator('.ao-modal-footer-actions').getByRole('button', { name: 'Review & Apply' }).click();
+        await expect(vacancyCard).toHaveCount(0);
+        await expect(page).toHaveURL(/#\/apply\//);
 
-        // 2. ReviewApplyModal open and layout check
-        const reviewCard = page.locator('.ai-modal-card');
-        await assertModalFitsViewport(
-            page,
-            reviewCard,
-            reviewCard.locator('.ao-modal-close'),
-            vp,
-        `ReviewApplyModal (${vp.name})`
-    );
+        // 2. ReviewApplyPage layout check (no horizontal overflow)
+        await expect(page.getByRole('heading', { name: 'Review & Apply Workspace' })).toBeVisible();
+        const applyOverflow = await page.evaluate(
+            () => document.documentElement.scrollWidth > window.innerWidth
+        );
+        expect(applyOverflow, `ReviewApplyPage caused horizontal overflow on ${vp.name}`).toBe(false);
 
-    // 3. AiConsentModal triggered from Evaluate Match, layout check, and Cancel
-    await reviewCard.getByRole('button', { name: 'Evaluate Match' }).click();
-    const consentCard = page.locator('.ao-modal-card').filter({ hasText: 'GDPR AI Data Processing Consent' });
-    const consentCancelBtn = consentCard.getByRole('button', { name: 'Cancel' });
-    await assertModalFitsViewport(page, consentCard, consentCancelBtn, vp, `AiConsentModal (${vp.name})`);
-    await consentCancelBtn.click();
-    await expect(consentCard).toHaveCount(0);
+        // 3. AiConsentModal triggered from Run Matcher, layout check, and Cancel
+        await page.getByRole('button', { name: 'Run Matcher' }).click();
+        const consentCard = page.locator('.ao-modal-card').filter({ hasText: 'GDPR AI Data Processing Consent' });
+        const consentCancelBtn = consentCard.getByRole('button', { name: 'Cancel' });
+        await assertModalFitsViewport(page, consentCard, consentCancelBtn, vp, `AiConsentModal (${vp.name})`);
+        await consentCancelBtn.click();
+        await expect(consentCard).toHaveCount(0);
 
-    const toastClose = page.locator('.ao-toast-close').first();
-    if (await toastClose.isVisible().catch(() => false)) {
-        await toastClose.click();
-    }
-    await reviewCard.locator('.ao-modal-close').click();
-    await expect(page.locator('.ao-overlay-modal')).toHaveCount(0);
+        const toastClose = page.locator('.ao-toast-close').first();
+        if (await toastClose.isVisible().catch(() => false)) {
+            await toastClose.click();
+        }
 });
 }

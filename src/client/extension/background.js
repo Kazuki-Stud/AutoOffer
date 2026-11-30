@@ -1491,15 +1491,34 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
             let rows = await db.cover_letters.toArray();
             if (request.profileId) rows = rows.filter((c) => c.profile_id === request.profileId);
             if (request.vacancyId) rows = rows.filter((c) => c.vacancy_id === request.vacancyId);
-            sendResponse({ status: 'success', data: rows });
+            const out = [];
+            for (const c of rows) {
+                const file_data_b64 = c.file_data ? await blobToBase64(c.file_data) : null;
+                const { file_data, ...rest } = c;
+                out.push({ ...rest, file_data_b64 });
+            }
+            sendResponse({ status: 'success', data: out });
         })().catch((err) => sendResponse({ status: 'error', message: err.message }));
         return true;
     }
 
     if (request.action === 'save_cover_letter') {
-        saveCoverLetter(request.coverLetter || {})
-            .then((saved) => sendResponse({ status: 'success', data: saved }))
-            .catch((err) => sendResponse({ status: 'error', message: err.message }));
+        (async () => {
+            const incoming = request.coverLetter || {};
+            let file_data;
+            if (incoming.clear_file) {
+                file_data = null;
+            } else if (incoming.file_data_b64) {
+                file_data = base64ToBlob(incoming.file_data_b64, incoming.mime_type || 'application/octet-stream');
+            }
+            const saved = await saveCoverLetter({
+                ...incoming,
+                ...(file_data !== undefined ? { file_data } : {}),
+            });
+            const file_data_b64 = saved.file_data ? await blobToBase64(saved.file_data) : null;
+            const { file_data: _ignored, ...rest } = saved;
+            sendResponse({ status: 'success', data: { ...rest, file_data_b64 } });
+        })().catch((err) => sendResponse({ status: 'error', message: err.message }));
         return true;
     }
 

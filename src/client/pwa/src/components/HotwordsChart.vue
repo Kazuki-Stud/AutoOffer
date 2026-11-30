@@ -149,6 +149,8 @@ populatePositions({ allowNetwork: false }).catch(() => {});
 );
 
 onMounted(() => {
+if (!store.loading) {
 populatePositions({ allowNetwork: false }).catch((err) => logger.warn('HotwordsChart.onMounted', 'Failed loading positions', err));
+}
 });
 </script>

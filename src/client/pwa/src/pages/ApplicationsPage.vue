@@ -40,9 +40,14 @@
                         <tr v-for="row in rows" :key="row.app.id">
                             <td data-label="Company">{{ row.companyName }}</td>
                             <td data-label="Role">
-                                <button v-if="row.vac" type="button" class="app-role-link" @click="store.selectedVacancyForModal = row.vac">
-                                    {{ row.roleName }}
-                                </button>
+                                <div v-if="row.vac" class="app-role-cell">
+                                    <button type="button" class="app-role-link" @click="store.selectedVacancyForModal = row.vac">
+                                        {{ row.roleName }}
+                                    </button>
+                                    <router-link :to="`/apply/${row.vac.id}`" class="secondary-btn btn-xs ao-nav-link">
+                                        Review &amp; Apply
+                                    </router-link>
+                                </div>
                                 <span v-else>{{ row.roleName }}</span>
                             </td>
                             <td data-label="Applied">{{ formatDateTime(row.app.applied_at) }}</td>
