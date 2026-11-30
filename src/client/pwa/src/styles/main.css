@@ -934,6 +934,24 @@ ao-modal[open],
     background: #fee2e2;
 }
 
+.skill-action-btn--or {
+    color: var(--pill-basic-text);
+    border-color: rgba(59, 130, 246, 0.45);
+    background: rgba(59, 130, 246, 0.14);
+    font-size: 1rem;
+    font-weight: 800;
+}
+
+.skill-action-btn--or:hover {
+    background: rgba(59, 130, 246, 0.25);
+}
+
+[data-theme='light'] .skill-action-btn--or {
+    color: #1d4ed8;
+    border-color: #93c5fd;
+    background: #dbeafe;
+}
+
 .skill-nomatch-msg {
     font-size: 0.76rem;
     color: #f87171;
@@ -1131,6 +1149,10 @@ ao-modal[open],
     margin-bottom: 4px;
 }
 
+.vacancies-list .vacancy-salary {
+    margin-bottom: 2px;
+}
+
 .vacancies-list .vacancy-list-aside {
     display: flex;
     flex-direction: column;
@@ -1161,6 +1183,14 @@ ao-modal[open],
     gap: 6px;
     margin-top: 2px;
     margin-bottom: 12px;
+}
+
+.vacancy-salary {
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 12px;
+    overflow-wrap: anywhere;
 }
 
 .skill-chip-sm {

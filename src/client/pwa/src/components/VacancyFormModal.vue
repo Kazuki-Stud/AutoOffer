@@ -6,7 +6,7 @@
         role="dialog"
         aria-modal="true"
         aria-labelledby="vacancy-form-title"
-        @click.self="$emit('close')"
+        @mousedown.self="$emit('close')"
     >
         <div ref="modalCard" class="ao-modal-card" tabindex="-1">
             <div class="ao-modal-header">

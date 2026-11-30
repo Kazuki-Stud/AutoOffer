@@ -426,6 +426,8 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         await remotePill.trigger('click');
         expect(wrapper.findAll('.vacancy-item')).toHaveLength(1);
         expect(wrapper.text()).toContain('Senior Backend Engineer');
+        expect(wrapper.find('.vacancy-salary').text()).toContain('$120,000');
+        expect(wrapper.find('.vacancy-badges-row').text()).not.toContain('$120,000');
 
         await remotePill.trigger('click');
         expect(wrapper.findAll('.vacancy-item')).toHaveLength(2);
@@ -515,9 +517,12 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         expect(wrapper.findAll('.vacancy-item')).toHaveLength(1);
         expect(wrapper.text()).toContain('Java Backend Engineer');
 
-        // Clear and test "|" OR operator with inline autofill: "Ja | Vu" -> "+ Java | Vue"
+        // Clear and test "|" UI button + inline autofill: "Ja" -> click "|" -> "Java | " -> "Vu" -> Enter -> "+ Java | Vue"
         await wrapper.find('.clear-filters-link').trigger('click');
-        await skillInput.setValue('Ja | Vu');
+        await skillInput.setValue('Ja');
+        await wrapper.find('button[aria-label="Add OR separator"]').trigger('click');
+        expect(skillInput.element.value).toBe('Java | ');
+        await skillInput.setValue(`${skillInput.element.value}Vu`);
         expect(wrapper.find('.skill-ghost-rest').text()).toBe('e');
         await skillInput.trigger('keydown', { key: 'Enter' });
         expect(wrapper.find('.active-filter-chip').text()).toContain('+ Java | Vue');

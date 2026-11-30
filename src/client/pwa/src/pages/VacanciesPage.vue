@@ -130,7 +130,7 @@
 
             <div v-show="filtersExpanded" class="skills-filter-panel">
                 <div class="filter-field">
-                    <label for="filter-skill-input">Skills Filter (Enter or + to include, − to exclude, | for OR)</label>
+                    <label for="filter-skill-input">Skills</label>
                     <div class="skill-input-row">
                         <div class="skill-autofill-wrap">
                             <div v-if="skillInput" class="skill-ghost-overlay" aria-hidden="true">
@@ -138,6 +138,7 @@
                             </div>
                             <input
                                 id="filter-skill-input"
+                                ref="skillInputEl"
                                 v-model="skillInput"
                                 type="text"
                                 class="skill-autofill-input"
@@ -173,6 +174,15 @@
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
                                 <path d="M5 12h14" />
                             </svg>
+                        </button>
+                        <button
+                            type="button"
+                            class="skill-action-btn skill-action-btn--or"
+                            aria-label="Add OR separator"
+                            title="Add OR (|) separator"
+                            @click="insertOrSeparator"
+                        >
+                            |
                         </button>
                     </div>
                     <div v-if="skillNoMatchMsg" class="skill-nomatch-msg" role="status">{{ skillNoMatchMsg }}</div>
@@ -277,6 +287,9 @@
                                 >•</span>
                             </template>
                         </div>
+                        <div v-if="salaryLabelFor(item)" class="vacancy-salary">
+                            {{ salaryLabelFor(item) }}
+                        </div>
                     </div>
 
                     <div :class="layout === 'list' ? 'vacancy-list-aside' : 'vacancy-footer'">
@@ -353,6 +366,7 @@ const appStatusFilter = ref('');
 const dateFilter = ref('all');
 const hasSalaryOnly = ref(false);
 const hasDescriptionOnly = ref(false);
+const skillInputEl = ref(null);
 const skillInput = ref('');
 const skillNoMatchMsg = ref('');
 const includeGroups = ref([]);
@@ -510,6 +524,22 @@ function acceptSuggestedSkill() {
     return true;
 }
 
+function insertOrSeparator() {
+    skillNoMatchMsg.value = '';
+    const raw = skillInput.value;
+    if (!raw.trim()) {
+        if (includeGroups.value.length > 0) {
+            skillInput.value = '| ';
+        }
+        skillInputEl.value?.focus();
+        return;
+    }
+    acceptSuggestedSkill();
+    const next = skillInput.value.replace(/\s+$/, '');
+    skillInput.value = next.endsWith('|') ? `${next} ` : `${next} | `;
+    skillInputEl.value?.focus();
+}
+
 function onSkillKeydown(e) {
     if (e.key === 'Enter') {
         e.preventDefault();
@@ -633,17 +663,19 @@ function resolveSalaryInfo(item) {
     return { hasSalary: false, numericMax: -1, label: null };
 }
 
+function salaryLabelFor(item) {
+    return resolveSalaryInfo(item).label;
+}
+
 function badgesFor(item) {
     const out = [];
     const fmt = resolveWorkFormat(item);
     const lvl = resolveLevel(item);
     const emp = resolveEmploymentType(item);
-    const sal = resolveSalaryInfo(item);
     const match = store.matchByVacancy.get(item.id);
     if (fmt) out.push({ text: fmt, cls: fmt === 'Remote' ? 'vacancy-meta-pill--accent' : '' });
     if (lvl) out.push({ text: lvl, cls: '' });
     if (emp) out.push({ text: emp, cls: '' });
-    if (sal.label) out.push({ text: sal.label, cls: '' });
     if (match?.score != null) out.push({ text: `${match.score}% Match`, cls: 'vacancy-meta-pill--accent' });
     return out;
 }

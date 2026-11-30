@@ -49,7 +49,9 @@ new Error(
                     const raw = chrome.runtime.lastError.message || 'Unknown extension runtime error';
                     const msg = raw.includes('Receiving end does not exist')
                         ? `Cannot reach extension "${extId}": it may be disabled, uninstalled, or the Extension ID in Settings is incorrect.`
-                        : `Extension communication failed (${action}): ${raw}`;
+                        : raw.includes('port closed')
+                            ? `Extension did not handle "${action}". Rebuild src/client/extension and click Reload at chrome://extensions, then retry.`
+                            : `Extension communication failed (${action}): ${raw}`;
                     return reject(new Error(msg));
                 }
                 if (!response) {

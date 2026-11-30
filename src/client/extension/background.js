@@ -1281,8 +1281,8 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
             );
             const saved = await db.local_vacancies.get(id);
             const company = saved?.company_id ? await db.companies_dict.get(saved.company_id) : null;
-            await notifyPwaTabsDataUpdated({ reason: 'vacancies_updated' });
             sendResponse({ status: 'success', data: { ...saved, company_name: company?.name || null } });
+            notifyPwaTabsDataUpdated({ reason: 'vacancies_updated' }).catch(() => {});
         })().catch((err) => sendResponse({ status: 'error', message: err.message }));
         return true;
     }
@@ -1290,8 +1290,8 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
     if (request.action === 'delete_vacancy') {
         (async () => {
             await deleteVacancy(request.id);
-            await notifyPwaTabsDataUpdated({ reason: 'vacancies_cleared' });
             sendResponse({ status: 'success' });
+            notifyPwaTabsDataUpdated({ reason: 'vacancies_cleared' }).catch(() => {});
         })().catch((err) => sendResponse({ status: 'error', message: err.message }));
         return true;
     }
@@ -1601,4 +1601,10 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
             .catch((err) => sendResponse({ status: 'error', message: err.message }));
         return true;
     }
+
+    sendResponse({
+        status: 'error',
+        message: `Unsupported extension action "${request?.action || 'unknown'}". Rebuild and reload the AutoOffer extension at chrome://extensions.`,
+    });
+    return false;
 });
