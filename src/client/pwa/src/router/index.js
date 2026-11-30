@@ -9,6 +9,12 @@ export const routes = [
         meta: { label: 'Vacancies' },
     },
     {
+        path: '/vacancies/:vacancyId',
+        name: 'vacancy-detail',
+        component: () => import('../pages/VacancyDetailPage.vue'),
+        meta: { label: 'Vacancy Details' },
+    },
+    {
         path: '/apply/:vacancyId?',
         name: 'apply',
         component: () => import('../pages/ReviewApplyPage.vue'),

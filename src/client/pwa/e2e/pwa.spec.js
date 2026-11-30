@@ -223,22 +223,16 @@ for (const vp of MODAL_VIEWPORTS) {
             await page.getByRole('link', { name: 'Vacancies', exact: true }).click();
             await expect(page.locator('.vacancy-item').first()).toBeVisible();
 
-            // 1. VacancyModal open, layout check, close button, and reopen
-            await page.locator('.vacancy-title-btn').first().click();
-            const vacancyCard = page.locator('.ao-modal-card').first();
-            await assertModalFitsViewport(
-                page,
-                vacancyCard,
-                vacancyCard.locator('.ao-modal-close'),
-                vp,
-            `VacancyModal (${vp.name})`
-        );
-        await vacancyCard.locator('.ao-modal-close').click();
-        await expect(page.locator('.ao-overlay-modal')).toHaveCount(0);
-
+        // 1. VacancyDetailPage navigation & layout check (no horizontal overflow)
         await page.locator('.vacancy-title-btn').first().click();
-        await vacancyCard.locator('.ao-modal-footer-actions').getByRole('button', { name: 'Review & Apply' }).click();
-        await expect(vacancyCard).toHaveCount(0);
+        await expect(page).toHaveURL(/#\/vacancies\//);
+        await expect(page.locator('.vacancy-detail-title')).toBeVisible();
+        const detailOverflow = await page.evaluate(
+            () => document.documentElement.scrollWidth > window.innerWidth
+        );
+        expect(detailOverflow, `VacancyDetailPage caused horizontal overflow on ${vp.name}`).toBe(false);
+
+        await page.locator('.vacancy-detail-actions').getByRole('link', { name: 'Review & Apply' }).click();
         await expect(page).toHaveURL(/#\/apply\//);
 
         // 2. ReviewApplyPage layout check (no horizontal overflow)

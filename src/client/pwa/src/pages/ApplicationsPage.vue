@@ -41,7 +41,7 @@
                             <td data-label="Company">{{ row.companyName }}</td>
                             <td data-label="Role">
                                 <div v-if="row.vac" class="app-role-cell">
-                                    <button type="button" class="app-role-link" @click="store.selectedVacancyForModal = row.vac">
+                                    <button type="button" class="app-role-link" @click="openVacancyDetail(row.vac)">
                                         {{ row.roleName }}
                                     </button>
                                     <router-link :to="`/apply/${row.vac.id}`" class="secondary-btn btn-xs ao-nav-link">
@@ -86,13 +86,21 @@
 
 <script setup>
 import { computed, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { APPLICATION_STATUSES } from '../models/constants.js';
 import { useAppStore } from '../stores/appStore.js';
 import { formatDateTime } from '../utils/helpers.js';
 
 const store = useAppStore();
+const router = useRouter();
 const searchQuery = ref('');
 const statusFilter = ref('');
+
+function openVacancyDetail(vac) {
+    if (vac?.id && router) {
+        router.push(`/vacancies/${vac.id}`);
+    }
+}
 
 const rows = computed(() => {
     const vacById = new Map(store.vacancies.map((v) => [v.id, v]));

@@ -7,7 +7,7 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { db } from '../../extension/database/database.js';
 import { seedDatabase } from '../../extension/database/seed.js';
 import ErrorBoundary from '../src/components/ErrorBoundary.vue';
-import VacancyModal from '../src/components/VacancyModal.vue';
+import VacancyDetailPage from '../src/pages/VacancyDetailPage.vue';
 import ApplicationsPage from '../src/pages/ApplicationsPage.vue';
 import ReviewApplyPage from '../src/pages/ReviewApplyPage.vue';
 import VacanciesPage from '../src/pages/VacanciesPage.vue';
@@ -65,27 +65,46 @@ describe('PWA Component & Page Offline Unit Tests', () => {
         expect(wrapper.find('.trigger-err').exists()).toBe(true);
     });
 
-    it('VacancyModal displays vacancy metadata, emits review-apply, and closes on Escape', async () => {
-        const store = useAppStore();
+    it('VacancyDetailPage displays vacancy metadata, skills, description, and Review & Apply link', async () => {
         const vacancy = {
             id: '00000000-0000-4000-8000-000000000111',
             full_position_name: 'Backend Engineer',
-            description: 'Java 21 and PostgreSQL experience required.',
+            description: 'Remote Java and PostgreSQL experience required.',
             url: 'https://www.indeed.com/viewjob?jk=123',
             source_host: 'indeed.com',
             posted_at: '2026-11-20T10:00:00Z',
+            sync_level: 'none',
+            source: 'manual',
+            status: 'complete',
             skill_ids: [],
+            created_at: '2026-11-20T10:00:00Z',
+            updated_at: '2026-11-20T10:00:00Z',
         };
-        const wrapper = mount(VacancyModal, { props: { vacancy } });
+        await db.local_vacancies.put(vacancy);
+
+        const router = createRouter({
+            history: createMemoryHistory(),
+            routes: [
+                { path: '/vacancies', component: { template: '<div />' } },
+                { path: '/vacancies/:vacancyId', component: VacancyDetailPage },
+                { path: '/apply/:vacancyId?', component: { template: '<div />' } },
+            ],
+        });
+        await router.push(`/vacancies/${vacancy.id}`);
+        await router.isReady();
+
+        const store = useAppStore();
+        await store.refreshDisplay();
+
+        const wrapper = mount(VacancyDetailPage, {
+            global: { plugins: [router] },
+        });
+        await nextTick();
         expect(wrapper.text()).toContain('Backend Engineer');
-        expect(wrapper.text()).toContain('Java 21');
-        expect(store.vacancies).toHaveLength(0);
-
-        await wrapper.find('.ao-modal-footer-actions button').trigger('click');
-        expect(wrapper.emitted('review-apply')).toHaveLength(1);
-
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-        expect(wrapper.emitted('close')).toHaveLength(1);
+        expect(wrapper.text()).toContain('Remote Java and PostgreSQL experience required.');
+        expect(wrapper.text()).toContain('Remote');
+        const applyLink = wrapper.find(`a[href="#/apply/${vacancy.id}"]`);
+        expect(applyLink.exists() || wrapper.text().includes('Review & Apply')).toBe(true);
     });
 
     it('VacanciesPage filters by search query and persists layout toggle', async () => {

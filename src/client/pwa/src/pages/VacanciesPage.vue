@@ -228,11 +228,11 @@
                 <div v-for="n in 6" :key="n" class="ao-skeleton"></div>
             </div>
             <div v-else-if="filteredVacancies.length" :class="layout === 'list' ? 'vacancies-list' : 'vacancies-grid'">
-                <div v-for="item in filteredVacancies" :key="item.id" class="vacancy-item" @click="store.selectedVacancyForModal = item">
+                <div v-for="item in filteredVacancies" :key="item.id" class="vacancy-item" @click="openVacancyDetail(item)">
                     <div :class="layout === 'list' ? 'vacancy-list-main' : ''">
                         <div class="vacancy-card-header">
                             <div class="vacancy-title">
-                                <button type="button" class="vacancy-title-btn" @click.stop="store.selectedVacancyForModal = item">
+                                <button type="button" class="vacancy-title-btn" @click.stop="openVacancyDetail(item)">
                                     {{ item.full_position_name || 'Untitled Position' }}
                                 </button>
                             </div>
@@ -678,6 +678,10 @@ function badgesFor(item) {
     if (emp) out.push({ text: emp, cls: '' });
     if (match?.score != null) out.push({ text: `${match.score}% Match`, cls: 'vacancy-meta-pill--accent' });
     return out;
+}
+
+function openVacancyDetail(item) {
+    if (item?.id) router.push(`/vacancies/${item.id}`);
 }
 
 function openReviewApply(item) {

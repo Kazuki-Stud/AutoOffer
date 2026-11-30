@@ -90,7 +90,6 @@ export const useAppStore = defineStore('app', {
             submission_mode: 'semi_automated',
         },
 
-        selectedVacancyForModal: null,
         consentRequest: null,
     }),
 
