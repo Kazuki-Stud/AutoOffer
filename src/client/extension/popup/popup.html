@@ -1,115 +1,160 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AutoOffer Popup</title>
     <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-<div class="header-container">
+<header class="header-container">
     <div class="brand-row">
-        <h3 data-i18n="popupTitle">AutoOffer</h3>
-        <div class="lang-container">
-            <select id="lang-select" aria-label="Language">
-                <option value="en">EN</option>
-                <option value="lt">LT</option>
-                <option value="ru">RU</option>
-            </select>
-        </div>
-    </div>
-    <div class="system-metrics-bar">
-        <span id="badge-weight" class="metric-pill">Weight: 0 KB</span>
-        <span id="badge-job-status" class="metric-pill">Jobs: Idle</span>
-        <span id="badge-private-mode" class="metric-pill">Private: OFF</span>
-    </div>
-</div>
-
-<nav class="tab-nav">
-    <button id="tab-btn-jobs" class="tab-link active" data-tab="tab-jobs">Runner</button>
-    <button id="tab-btn-websites" class="tab-link" data-tab="tab-websites">Platforms &amp; System</button>
-</nav>
-
-<div id="tab-jobs" class="tab-pane active">
-    <div class="pane-section">
-        <div class="section-title-row">
-            <h4>Quick Capture (Current Tab)</h4>
-        </div>
-        <button id="save-current-vacancy-btn" class="primary-action-btn">Save Current Vacancy</button>
-    </div>
-
-    <div class="pane-section">
-        <div class="section-title-row">
-            <h4>Automation Runner</h4>
-            <button id="open-pwa-runner-btn" class="text-toggle-btn">Manage in Dashboard →</button>
-        </div>
-        <div class="form-group">
-            <label for="job-select">Select Job Configuration:</label>
-            <select id="job-select" class="form-select">
-                <option value="">Quick Run (Saved Selection)</option>
-            </select>
-        </div>
-        <div class="form-group">
-            <label>Target Websites:</label>
-            <div id="runner-websites-display" class="websites-picker-grid"></div>
-            <textarea id="target-websites" rows="2" style="display: none;"></textarea>
-        </div>
-        <div class="form-group">
-            <label for="runner-profile-select">Profile:</label>
-            <div id="runner-profile-display" class="summary-value-box">Default Profile</div>
-            <select id="runner-profile-select" class="form-select" style="margin-top: 4px;"></select>
-        </div>
-        <div class="form-group">
-            <label>Target Roles &amp; Filters:</label>
-            <div id="runner-roles-display" class="summary-value-box">—</div>
-        </div>
-        <div class="form-group">
-            <label for="pagination-limit">Page Limit:</label>
-            <input type="number" id="pagination-limit" min="1" max="50" value="2" />
-        </div>
-        <div class="button-group">
-            <button id="start-automation" class="primary-action-btn">Start Automation</button>
-            <button id="stop-automation" class="secondary-btn">Stop</button>
-        </div>
-        <div id="automation-status" class="status-box">Ready</div>
-        <p id="status"></p>
-    </div>
-</div>
-
-<div id="tab-websites" class="tab-pane" style="display: none;">
-    <div class="pane-section">
-        <div class="section-title-row">
-            <h4>Manual Server Sync</h4>
-        </div>
-        <div class="button-group" style="margin-top: 0;">
-            <button id="sync-registry-btn" class="secondary-btn" type="button">Sync Registry</button>
-            <button id="push-vacancies-btn" class="secondary-btn" type="button">Push Vacancies</button>
-        </div>
-        <div id="server-sync-feedback" class="inline-feedback" style="display: none;"></div>
-    </div>
-
-    <div class="pane-section">
-        <div class="section-title-row">
-            <h4>Embedded Platforms &amp; Selectors</h4>
-            <span id="platform-count-badge" class="count-tag">0 platforms</span>
-        </div>
-        <div id="platforms-feedback" class="inline-feedback" style="display: none;"></div>
-        <div id="platforms-registry-list" class="platforms-list accordion-list"></div>
-    </div>
-
-    <div class="pane-section">
-        <h4>Dashboard &amp; Storage</h4>
-        <div class="form-group">
-            <label for="extension-id-display">Extension ID (for PWA Connection):</label>
-            <div class="inline-input-group">
-                <input type="text" id="extension-id-display" readonly />
-                <button id="copy-ext-id-btn" class="secondary-btn" type="button">Copy</button>
+        <h1 data-i18n="popupTitle">AutoOffer</h1>
+        <div class="header-controls">
+            <button id="theme-toggle-btn" type="button" class="theme-toggle-pill" aria-label="Toggle theme" aria-pressed="false" title="Switch theme">
+                <span class="theme-icon sun-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="4" />
+                        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                    </svg>
+                </span>
+                <span class="theme-icon moon-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                        <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" />
+                    </svg>
+                </span>
+            </button>
+            <div class="lang-container">
+                <select id="lang-select" aria-label="Language">
+                    <option value="en">EN</option>
+                    <option value="lt">LT</option>
+                    <option value="ru">RU</option>
+                </select>
             </div>
         </div>
-        <button id="open-pwa-btn" class="primary-action-btn">Open Full Dashboard &amp; Settings</button>
-        <button id="clear-db" data-i18n="clearDatabase">Clear Vacancies Database</button>
-        <div id="clear-db-feedback" class="inline-feedback" style="display: none;"></div>
     </div>
-</div>
+</header>
+
+<nav class="tab-nav" role="tablist" aria-label="Extension sections">
+    <button id="tab-btn-jobs" type="button" role="tab" aria-selected="true" aria-controls="tab-jobs" class="tab-link active" data-tab="tab-jobs">Runner</button>
+    <button id="tab-btn-websites" type="button" role="tab" aria-selected="false" aria-controls="tab-websites" class="tab-link" data-tab="tab-websites">Platforms &amp; System</button>
+</nav>
+
+<main class="popup-main">
+    <div id="tab-jobs" role="tabpanel" aria-labelledby="tab-btn-jobs" class="tab-pane active">
+        <section class="pane-section">
+            <div class="section-title-row">
+                <h2>Quick Capture (Current Tab)</h2>
+            </div>
+            <button id="save-current-vacancy-btn" type="button" class="primary-action-btn">Save Current Vacancy</button>
+        </section>
+
+        <section class="pane-section">
+            <div class="section-title-row">
+                <h2>Automation Runner</h2>
+                <button id="open-pwa-runner-btn" type="button" class="text-toggle-btn">Manage in Dashboard →</button>
+            </div>
+            <div class="form-group">
+                <label for="runner-profile-select">Profile:</label>
+                <select id="runner-profile-select" class="form-select"></select>
+            </div>
+            <div class="form-group">
+                <label for="job-select">Select Job Configuration:</label>
+                <select id="job-select" class="form-select">
+                    <option value="">Quick Run (Saved Selection)</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <span class="field-label">Target Websites:</span>
+                <div id="runner-websites-display" class="websites-picker-grid"></div>
+                <textarea id="target-websites" rows="2" aria-label="Target websites" style="display: none;"></textarea>
+            </div>
+            <div class="form-group">
+                <label for="runner-roles-input">Target Roles (comma-separated):</label>
+                <input type="text" id="runner-roles-input" placeholder="e.g. Frontend Developer, React, TypeScript" />
+                <div id="runner-filters-hint" class="field-hint"></div>
+            </div>
+            <div class="form-group">
+                <label for="pagination-limit">Page Limit:</label>
+                <input type="number" id="pagination-limit" min="1" max="50" value="2" />
+            </div>
+            <div class="button-group">
+                <button id="start-automation" type="button" class="primary-action-btn">Start Automation</button>
+                <button id="stop-automation" type="button" class="secondary-btn">Stop</button>
+            </div>
+            <div id="save-modified-job-prompt" class="save-job-prompt" role="region" aria-label="Save modified job" hidden>
+                <div id="save-modified-job-text" class="save-job-prompt-text">Save changes to this job?</div>
+                <div class="button-group" style="margin-top: 6px;">
+                    <button id="save-modified-job-btn" type="button" class="primary-action-btn btn-prompt-sm">Save Job Changes</button>
+                    <button id="dismiss-modified-job-btn" type="button" class="secondary-btn btn-prompt-sm">Not Now</button>
+                </div>
+            </div>
+            <div id="runner-feedback" class="inline-feedback" role="status" aria-live="polite" style="display: none;"></div>
+        </section>
+    </div>
+
+    <div id="tab-websites" role="tabpanel" aria-labelledby="tab-btn-websites" class="tab-pane" style="display: none;">
+        <section class="pane-section">
+            <div class="section-title-row">
+                <h2>Manual Server Sync</h2>
+            </div>
+            <div class="button-group" style="margin-top: 0;">
+                <button id="sync-registry-btn" class="secondary-btn" type="button">Sync Registry</button>
+                <button id="push-vacancies-btn" class="secondary-btn" type="button">Push Vacancies</button>
+            </div>
+            <div id="server-sync-feedback" class="inline-feedback" role="status" aria-live="polite" style="display: none;"></div>
+        </section>
+
+        <section class="pane-section">
+            <div class="section-title-row">
+                <h2>Embedded Platforms &amp; Selectors</h2>
+                <span id="platform-count-badge" class="count-tag">0 platforms</span>
+            </div>
+            <div id="platforms-feedback" class="inline-feedback" role="status" aria-live="polite" style="display: none;"></div>
+            <div id="platforms-registry-list" class="platforms-list accordion-list"></div>
+        </section>
+
+        <section class="pane-section">
+            <h2>Dashboard &amp; Storage</h2>
+            <div class="form-group">
+                <label for="extension-id-display">Extension ID (for PWA Connection):</label>
+                <div class="inline-input-group">
+                    <input type="text" id="extension-id-display" readonly />
+                    <button id="copy-ext-id-btn" class="secondary-btn" type="button">Copy</button>
+                </div>
+            </div>
+            <button id="open-pwa-btn" type="button" class="primary-action-btn">Open Full Dashboard &amp; Settings</button>
+            <button id="clear-db" type="button" data-i18n="clearDatabase">Clear Vacancies Database</button>
+            <div id="clear-db-feedback" class="inline-feedback" role="status" aria-live="polite" style="display: none;"></div>
+        </section>
+
+        <section class="pane-section">
+            <h2>System Status</h2>
+            <dl class="system-status-list">
+                <div class="system-status-row">
+                    <dt>Storage Weight</dt>
+                    <dd id="badge-weight">0 KB</dd>
+                </div>
+                <div class="system-status-row">
+                    <dt>Jobs</dt>
+                    <dd id="badge-job-status">Idle</dd>
+                </div>
+                <div class="system-status-row">
+                    <dt>Private Mode</dt>
+                    <dd id="badge-private-mode">OFF</dd>
+                </div>
+                <div class="system-status-row">
+                    <dt>Automation Status</dt>
+                    <dd id="automation-status" role="status" aria-live="polite">Ready</dd>
+                </div>
+                <div class="system-status-row">
+                    <dt>Stored Vacancies</dt>
+                    <dd id="status" aria-live="polite">0</dd>
+                </div>
+            </dl>
+        </section>
+    </div>
+</main>
 
 <script type="module" src="popup.js"></script>
 </body>

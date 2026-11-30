@@ -6,13 +6,28 @@ const PWA_DEFAULT_URL = 'https://kazuki-stud.github.io/AutoOffer/';
 
 const STORAGE_KEYS = [
     'preferred_locale',
+    'preferred_theme',
     'automation_websites',
+    'automation_roles',
     'automation_limit',
     'automation_profile_id',
     'automation_job_id',
+    'automation_job_baseline',
 ];
 
+function applyTheme(theme) {
+    const clean = theme === 'dark' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', clean);
+    localStorage.setItem('ao_popup_theme', clean);
+    const btn = document.getElementById('theme-toggle-btn');
+    if (btn) {
+        btn.setAttribute('aria-pressed', clean === 'dark' ? 'true' : 'false');
+        btn.title = clean === 'dark' ? 'Switch to Light theme' : 'Switch to Dark theme';
+    }
+}
+
 let currentCustomJobs = [];
+let selectedJobBaseline = null;
 
 async function getHydratedProfile(profileId = null) {
     let profileRow = profileId ? await db.user_profiles.get(profileId) : null;
@@ -38,6 +53,7 @@ async function getHydratedProfile(profileId = null) {
 }
 
 async function applyTranslations(lang) {
+    document.documentElement.lang = lang || 'en';
     try {
         const url = chrome.runtime.getURL('_locales/' + lang + '/messages.json');
         const response = await fetch(url);
@@ -64,45 +80,47 @@ async function updateVacancyCount() {
     if (!statusElement) return;
     try {
         const count = await db.local_vacancies.count();
-        statusElement.innerText = 'Vacancies in database: ' + count;
+        statusElement.textContent = String(count);
     } catch (err) {
-        if (err instanceof Error) statusElement.innerText = err.message;
+        if (err instanceof Error) statusElement.textContent = err.message;
     }
 }
 
 async function updateSystemMetrics() {
     chrome.runtime.sendMessage({ action: 'get_background_status' }, (response) => {
         if (chrome.runtime.lastError || !response?.success) return;
-        const weightPill = document.getElementById('badge-weight');
-        const jobPill = document.getElementById('badge-job-status');
-        const privPill = document.getElementById('badge-private-mode');
-        if (weightPill) weightPill.textContent = 'Weight: ' + response.storageWeight;
-        if (jobPill) {
-            if (response.isRunning) {
-                jobPill.textContent = 'Jobs: ' + (response.activeJobTitle || 'Running');
-                jobPill.style.background = '#dcfce7';
-                jobPill.style.color = '#166534';
-            } else {
-                jobPill.textContent = 'Jobs: Idle';
-                jobPill.style.background = '#e2e8f0';
-                jobPill.style.color = '#334155';
-            }
+        const weightEl = document.getElementById('badge-weight');
+        const jobEl = document.getElementById('badge-job-status');
+        const privEl = document.getElementById('badge-private-mode');
+        if (weightEl) weightEl.textContent = response.storageWeight;
+        if (jobEl) {
+            jobEl.textContent = response.isRunning ? (response.activeJobTitle || 'Running') : 'Idle';
+            jobEl.classList.toggle('status-value--active', Boolean(response.isRunning));
         }
-        if (privPill) {
-            privPill.textContent = response.privateUseOnly ? 'Private: ON' : 'Private: OFF';
-            privPill.style.background = response.privateUseOnly ? '#dcfce7' : '#e2e8f0';
-            privPill.style.color = response.privateUseOnly ? '#166534' : '#334155';
+        if (privEl) {
+            privEl.textContent = response.privateUseOnly ? 'ON' : 'OFF';
+            privEl.classList.toggle('status-value--active', Boolean(response.privateUseOnly));
         }
     });
+}
+
+function setAutomationStatus(text, isError = false, showRunnerToast = true) {
+    const autoStatus = document.getElementById('automation-status');
+    if (autoStatus) autoStatus.textContent = text;
+    if (showRunnerToast) showInlineFeedback('runner-feedback', text, isError);
 }
 
 function initTabs() {
     const tabLinks = document.querySelectorAll('.tab-link');
     tabLinks.forEach((btn) => {
         btn.addEventListener('click', () => {
-            tabLinks.forEach((b) => b.classList.remove('active'));
+            tabLinks.forEach((b) => {
+                b.classList.remove('active');
+                b.setAttribute('aria-selected', 'false');
+            });
             document.querySelectorAll('.tab-pane').forEach((p) => { p.style.display = 'none'; });
             btn.classList.add('active');
+            btn.setAttribute('aria-selected', 'true');
             const targetPane = document.getElementById(btn.getAttribute('data-tab'));
             if (targetPane) targetPane.style.display = 'flex';
         });
@@ -135,19 +153,84 @@ async function loadCustomJobs() {
     currentCustomJobs = await db.automation_jobs.toArray();
     const selectEl = document.getElementById('job-select');
     if (!selectEl) return;
+    const prevVal = selectEl.value;
     selectEl.innerHTML = '<option value="">Quick Run (Saved Selection)</option>';
     for (const j of currentCustomJobs) {
         const opt = document.createElement('option');
         opt.value = j.id;
-        opt.textContent = j.title || 'Untitled Job';
+        const title = j.title || 'Untitled Job';
+        opt.dataset.baseTitle = title;
+        opt.textContent = title;
         selectEl.appendChild(opt);
+    }
+    if (prevVal && currentCustomJobs.some((j) => j.id === prevVal)) {
+        selectEl.value = prevVal;
     }
 }
 
-async function renderRunnerSummary(websitesStr, profileId) {
+function getActiveSelectedJob() {
+    const jobId = document.getElementById('job-select')?.value;
+    return jobId ? currentCustomJobs.find((j) => j.id === jobId) || null : null;
+}
+
+function normRoles(raw) {
+    return (raw || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .join(', ');
+}
+
+function normSites(raw) {
+    return (raw || '')
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .join('\n');
+}
+
+function readCurrentRunnerState() {
+    return {
+        websites: normSites(document.getElementById('target-websites')?.value || ''),
+        profileId: document.getElementById('runner-profile-select')?.value || '',
+        roles: normRoles(document.getElementById('runner-roles-input')?.value || ''),
+        limit: Number(document.getElementById('pagination-limit')?.value || 2),
+    };
+}
+
+async function isSelectedJobModified() {
+    const job = getActiveSelectedJob();
+    if (!job || !selectedJobBaseline || selectedJobBaseline.id !== job.id) return false;
+    const cur = readCurrentRunnerState();
+    return (
+        cur.websites !== selectedJobBaseline.websites ||
+        cur.profileId !== selectedJobBaseline.profileId ||
+        cur.roles !== selectedJobBaseline.roles ||
+        cur.limit !== selectedJobBaseline.limit
+    );
+}
+
+async function updateModifiedFlag() {
+    const selectEl = document.getElementById('job-select');
+    const modified = await isSelectedJobModified();
+    if (selectEl) {
+        for (const opt of selectEl.options) {
+            if (!opt.value) continue;
+            const base = opt.dataset.baseTitle || opt.textContent.replace(/ - MODIFIED$/, '');
+            opt.dataset.baseTitle = base;
+            opt.textContent = (opt.value === selectEl.value && modified) ? `${base} - MODIFIED` : base;
+        }
+    }
+    if (!modified) {
+        const promptEl = document.getElementById('save-modified-job-prompt');
+        if (promptEl) promptEl.hidden = true;
+    }
+}
+
+async function renderRunnerSummary(websitesStr, profileId, { syncRolesFromSource = false } = {}) {
     const websitesDisplay = document.getElementById('runner-websites-display');
-    const profileDisplay = document.getElementById('runner-profile-display');
-    const rolesDisplay = document.getElementById('runner-roles-display');
+    const rolesInput = document.getElementById('runner-roles-input');
+    const filtersHint = document.getElementById('runner-filters-hint');
 
     if (websitesDisplay) {
         websitesDisplay.innerHTML = '';
@@ -178,8 +261,7 @@ async function renderRunnerSummary(websitesStr, profileId) {
                     const area = document.getElementById('target-websites');
                     const next = websites.filter((u) => u !== url).join('\n');
                     area.value = next;
-                    document.getElementById('job-select').value = '';
-                    await chrome.storage.local.set({ automation_websites: next, automation_job_id: '' });
+                    await chrome.storage.local.set({ automation_websites: next });
                     await renderRunnerSummary(next, document.getElementById('runner-profile-select').value);
                 });
 
@@ -190,27 +272,28 @@ async function renderRunnerSummary(websitesStr, profileId) {
     }
 
     const pObj = await getHydratedProfile(profileId || null);
-    if (profileDisplay) {
-        const fullName = `${pObj.first_name} ${pObj.last_name}`.trim();
-        profileDisplay.textContent = fullName || pObj.profile_name || 'Default Profile';
+    const activeJob = getActiveSelectedJob();
+    if (rolesInput && (syncRolesFromSource || !rolesInput.value.trim())) {
+        rolesInput.value = activeJob?.roles || pObj.roles || pObj.skills || '';
+        await chrome.storage.local.set({ automation_roles: rolesInput.value });
     }
-    if (rolesDisplay) {
-        const activeJob = currentCustomJobs.find((j) => j.id === document.getElementById('job-select')?.value);
-        const rolesVal = activeJob?.roles || pObj.roles || pObj.skills || '';
+    if (filtersHint) {
         const locVal = activeJob?.locations || pObj.locations || '';
         const kwVal = activeJob?.keywords || pObj.keywords || '';
         const parts = [];
-        if (rolesVal) parts.push(`Roles: ${rolesVal}`);
         if (locVal) parts.push(`Locations: ${locVal}`);
         if (kwVal) parts.push(`Keywords: ${kwVal}`);
-        rolesDisplay.textContent = parts.length ? parts.join(' | ') : 'Not configured (set in Dashboard)';
+        filtersHint.textContent = parts.join(' | ');
     }
+    await updateModifiedFlag();
 }
 
 async function applySelectedJob(job) {
     const websitesArea = document.getElementById('target-websites');
     const limitInput = document.getElementById('pagination-limit');
     const profileSelect = document.getElementById('runner-profile-select');
+    const rolesInput = document.getElementById('runner-roles-input');
+
     if (websitesArea) websitesArea.value = job.websites || '';
     if (limitInput) limitInput.value = job.limit || 2;
     if (profileSelect && job.profile_id) {
@@ -218,13 +301,21 @@ async function applySelectedJob(job) {
         if (hasOption) profileSelect.value = job.profile_id;
     }
 
+    const pObj = await getHydratedProfile(profileSelect?.value || null);
+    const nextRoles = job.roles || pObj.roles || pObj.skills || '';
+    if (rolesInput) rolesInput.value = nextRoles;
+
     await chrome.storage.local.set({
         automation_job_id: job.id || '',
         automation_websites: job.websites || '',
+        automation_roles: nextRoles,
         automation_limit: job.limit || 2,
         automation_profile_id: profileSelect?.value || '',
     });
-    await renderRunnerSummary(job.websites || '', profileSelect?.value || '');
+    await renderRunnerSummary(job.websites || '', profileSelect?.value || '', { syncRolesFromSource: true });
+    selectedJobBaseline = { id: job.id, ...readCurrentRunnerState() };
+    await chrome.storage.local.set({ automation_job_baseline: selectedJobBaseline });
+    await updateModifiedFlag();
 }
 
 async function renderPlatformsRegistryList() {
@@ -329,11 +420,14 @@ async function renderPlatformsRegistryList() {
             const matched = platformSelectors.find((s) => s.element_type_id === et.id);
             const g = document.createElement('div');
             g.className = 'form-group';
+            const inputId = `selector-${p.code}-${et.code}`;
             const lbl = document.createElement('label');
+            lbl.htmlFor = inputId;
             lbl.textContent = et.name + ':';
             const ig = document.createElement('div');
             ig.className = 'inline-input-group';
             const inp = document.createElement('input');
+            inp.id = inputId;
             inp.type = 'text';
             inp.value = matched ? matched.selector_string : '';
             const sb = document.createElement('button');
@@ -377,6 +471,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     const data = await chrome.storage.local.get(STORAGE_KEYS);
+    const systemTheme = window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    applyTheme(data.preferred_theme || localStorage.getItem('ao_popup_theme') || systemTheme);
     const currentLang = data.preferred_locale || 'en';
     const langSelect = document.getElementById('lang-select');
     if (langSelect) langSelect.value = currentLang;
@@ -389,12 +485,24 @@ document.addEventListener('DOMContentLoaded', async () => {
         jobSelect.value = data.automation_job_id;
     }
     if (data.automation_websites) document.getElementById('target-websites').value = data.automation_websites;
+    if (data.automation_roles !== undefined) document.getElementById('runner-roles-input').value = data.automation_roles;
     if (data.automation_limit) document.getElementById('pagination-limit').value = data.automation_limit;
 
     await renderRunnerSummary(
         document.getElementById('target-websites').value,
-        document.getElementById('runner-profile-select').value
+        document.getElementById('runner-profile-select').value,
+        { syncRolesFromSource: data.automation_roles === undefined }
     );
+    const restoredJob = getActiveSelectedJob();
+    if (restoredJob) {
+        if (data.automation_job_baseline && data.automation_job_baseline.id === restoredJob.id) {
+            selectedJobBaseline = data.automation_job_baseline;
+        } else {
+            selectedJobBaseline = { id: restoredJob.id, ...readCurrentRunnerState() };
+            await chrome.storage.local.set({ automation_job_baseline: selectedJobBaseline });
+        }
+        await updateModifiedFlag();
+    }
     await renderPlatformsRegistryList();
     await applyTranslations(currentLang);
     await updateVacancyCount();
@@ -405,7 +513,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (job) {
             await applySelectedJob(job);
         } else {
-            await chrome.storage.local.set({ automation_job_id: '' });
+            selectedJobBaseline = null;
+            await chrome.storage.local.set({ automation_job_id: '', automation_job_baseline: null });
             await renderRunnerSummary(
                 document.getElementById('target-websites').value,
                 document.getElementById('runner-profile-select').value
@@ -415,14 +524,52 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     document.getElementById('runner-profile-select')?.addEventListener('change', async (e) => {
         await chrome.storage.local.set({ automation_profile_id: e.target.value });
-        await renderRunnerSummary(document.getElementById('target-websites').value, e.target.value);
+        const hasSavedJob = Boolean(getActiveSelectedJob());
+        await renderRunnerSummary(document.getElementById('target-websites').value, e.target.value, {
+            syncRolesFromSource: !hasSavedJob,
+        });
     });
 
-    document.getElementById('pagination-limit')?.addEventListener('change', (e) => {
+    document.getElementById('runner-roles-input')?.addEventListener('input', async (e) => {
+        await chrome.storage.local.set({ automation_roles: e.target.value });
+        await updateModifiedFlag();
+    });
+
+    document.getElementById('pagination-limit')?.addEventListener('input', async (e) => {
         const val = Number(e.target.value);
         if (Number.isInteger(val) && val >= 1) {
-            chrome.storage.local.set({ automation_limit: val });
+            await chrome.storage.local.set({ automation_limit: val });
         }
+        await updateModifiedFlag();
+    });
+
+    document.getElementById('save-modified-job-btn')?.addEventListener('click', async () => {
+        const job = getActiveSelectedJob();
+        const promptEl = document.getElementById('save-modified-job-prompt');
+        if (!job) {
+            if (promptEl) promptEl.hidden = true;
+            return;
+        }
+        const updatedJob = {
+            ...job,
+            websites: normSites(document.getElementById('target-websites')?.value || ''),
+            profile_id: document.getElementById('runner-profile-select')?.value || job.profile_id,
+            roles: normRoles(document.getElementById('runner-roles-input')?.value || ''),
+            limit: Number(document.getElementById('pagination-limit')?.value || job.limit || 2),
+        };
+        await db.automation_jobs.put(updatedJob);
+        await loadCustomJobs();
+        document.getElementById('job-select').value = updatedJob.id;
+        selectedJobBaseline = { id: updatedJob.id, ...readCurrentRunnerState() };
+        await chrome.storage.local.set({ automation_job_baseline: selectedJobBaseline });
+        if (promptEl) promptEl.hidden = true;
+        await updateModifiedFlag();
+        showInlineFeedback('runner-feedback', `Saved changes to "${updatedJob.title || 'Job'}".`);
+    });
+
+    document.getElementById('dismiss-modified-job-btn')?.addEventListener('click', () => {
+        const promptEl = document.getElementById('save-modified-job-prompt');
+        if (promptEl) promptEl.hidden = true;
     });
 });
 
@@ -444,6 +591,13 @@ document.getElementById('copy-ext-id-btn')?.addEventListener('click', async () =
     setTimeout(() => { btn.textContent = 'Copy'; }, 2000);
 });
 
+document.getElementById('theme-toggle-btn')?.addEventListener('click', async () => {
+    const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    const next = current === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    await chrome.storage.local.set({ preferred_theme: next });
+});
+
 document.getElementById('lang-select')?.addEventListener('change', async (e) => {
     await chrome.storage.local.set({ preferred_locale: e.target.value });
     await applyTranslations(e.target.value);
@@ -451,16 +605,14 @@ document.getElementById('lang-select')?.addEventListener('change', async (e) => 
 
 document.getElementById('save-current-vacancy-btn')?.addEventListener('click', () => {
     const btn = document.getElementById('save-current-vacancy-btn');
-    const autoStatus = document.getElementById('automation-status');
     btn.disabled = true;
-    if (autoStatus) autoStatus.innerText = 'Saving current vacancy...';
+    setAutomationStatus('Saving current vacancy...');
     chrome.runtime.sendMessage({ action: 'save_current_vacancy' }, async (res) => {
         btn.disabled = false;
-        if (autoStatus) {
-            autoStatus.innerText = res?.success
-                ? 'Saved current vacancy locally.'
-                : (res?.error || 'Could not save vacancy.');
-        }
+        setAutomationStatus(
+            res?.success ? 'Saved current vacancy locally.' : (res?.error || 'Could not save vacancy.'),
+            !res?.success
+        );
         await updateVacancyCount();
         await updateSystemMetrics();
     });
@@ -474,7 +626,7 @@ document.getElementById('start-automation')?.addEventListener('click', async () 
     const activeJob = currentCustomJobs.find((j) => j.id === document.getElementById('job-select').value);
 
     const pObj = await getHydratedProfile(profileId || null);
-    const rolesText = (activeJob?.roles || pObj.roles || pObj.skills || '').trim();
+    const rolesText = (document.getElementById('runner-roles-input')?.value || activeJob?.roles || pObj.roles || pObj.skills || '').trim();
     const locationsText = (activeJob?.locations || pObj.locations || '').trim();
     const keywordsText = (activeJob?.keywords || pObj.keywords || '').trim();
 
@@ -482,23 +634,35 @@ document.getElementById('start-automation')?.addEventListener('click', async () 
     const roles = rolesText.split(',').map((s) => s.trim()).filter(Boolean);
     const locations = locationsText.split(',').map((s) => s.trim()).filter(Boolean);
     const keywords = keywordsText.split(',').map((s) => s.trim()).filter(Boolean);
-    const autoStatus = document.getElementById('automation-status');
 
     if (!websites.length) {
-        if (autoStatus) autoStatus.innerText = 'Error: Select at least one website first.';
+        setAutomationStatus('Error: Select at least one website first.', true);
         return;
     }
     if (!roles.length) {
-        if (autoStatus) autoStatus.innerText = 'Error: Role list is empty. Set target roles in Dashboard.';
+        setAutomationStatus('Error: Role list is empty. Set target roles in Dashboard.', true);
         return;
     }
     if (!Number.isInteger(limit) || limit < 1) {
-        if (autoStatus) autoStatus.innerText = 'Error: Page limit must be at least 1.';
+        setAutomationStatus('Error: Page limit must be at least 1.', true);
         return;
     }
 
-    await chrome.storage.local.set({ automation_websites: websitesText, automation_limit: limit, automation_profile_id: profileId });
-    if (autoStatus) autoStatus.innerText = 'Starting automation workflow...';
+    await chrome.storage.local.set({
+        automation_websites: websitesText,
+        automation_roles: rolesText,
+        automation_limit: limit,
+        automation_profile_id: profileId,
+    });
+    setAutomationStatus('Starting automation workflow...');
+
+    const modified = await isSelectedJobModified();
+    if (modified && activeJob) {
+        const promptEl = document.getElementById('save-modified-job-prompt');
+        const promptTxt = document.getElementById('save-modified-job-text');
+        if (promptTxt) promptTxt.textContent = `Save changes to "${activeJob.title || 'Job'}"?`;
+        if (promptEl) promptEl.hidden = false;
+    }
 
     chrome.runtime.sendMessage({
         action: 'start_automation_workflow',
@@ -513,31 +677,28 @@ document.getElementById('start-automation')?.addEventListener('click', async () 
             profileId,
         },
     }, (res) => {
-        if (res && !res.success && autoStatus) autoStatus.innerText = 'Error: ' + res.error;
+        if (res && !res.success) setAutomationStatus('Error: ' + res.error, true);
         updateSystemMetrics();
     });
 });
 
 document.getElementById('stop-automation')?.addEventListener('click', () => {
     chrome.runtime.sendMessage({ action: 'stop_automation_workflow' }, () => {
-        const autoStatus = document.getElementById('automation-status');
-        if (autoStatus) autoStatus.innerText = 'Automation stopped.';
+        setAutomationStatus('Automation stopped.');
         updateSystemMetrics();
     });
 });
 
 chrome.runtime.onMessage.addListener((msg) => {
-    const autoStatus = document.getElementById('automation-status');
-    if (!autoStatus) return;
     if (msg.action === 'automation_status_update' || msg.action === 'automation_skipped_board') {
-        autoStatus.innerText = msg.message;
+        setAutomationStatus(msg.message);
         updateSystemMetrics();
     } else if (msg.action === 'automation_completed') {
-        autoStatus.innerText = msg.message;
+        setAutomationStatus(msg.message);
         updateVacancyCount();
         updateSystemMetrics();
     } else if (msg.action === 'automation_failed') {
-        autoStatus.innerText = 'Failed: ' + msg.error;
+        setAutomationStatus('Failed: ' + msg.error, true);
         updateVacancyCount();
         updateSystemMetrics();
     }
