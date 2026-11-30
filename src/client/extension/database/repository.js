@@ -110,6 +110,33 @@ export async function getOrCreateByName(table, name, extra = {}) {
 export async function saveVacancy(data, { source = 'manual' } = {}) {
   const now = nowIso();
   return db.transaction('rw', db.local_vacancies, async () => {
+      if (data.id) {
+        const existingById = await db.local_vacancies.get(data.id);
+        const existingByUrl = await db.local_vacancies.where('url').equals(data.url).first();
+        if (existingById) {
+          if (existingByUrl && existingByUrl.id !== existingById.id) {
+            throw new Error('Another vacancy with this URL already exists.');
+          }
+          const updated = {
+            ...data,
+            sync_level: 'none',
+            updated_at: now,
+          };
+          await db.local_vacancies.update(existingById.id, updated);
+          return existingById.id;
+        }
+        if (existingByUrl) {
+          throw new Error('A vacancy with this URL already exists.');
+        }
+        const record = {
+          skill_ids: [], status: 'complete', posted_at: null, ...data,
+          id: data.id, source: data.source || source, sync_level: 'none',
+          created_at: data.created_at || now, updated_at: now,
+        };
+        await db.local_vacancies.add(record);
+        return record.id;
+      }
+
       const existing = await db.local_vacancies.where('url').equals(data.url).first();
       if (existing) {
         const merged = {

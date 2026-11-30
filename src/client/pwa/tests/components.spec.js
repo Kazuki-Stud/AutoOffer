@@ -128,7 +128,6 @@ describe('PWA Component & Page Offline Unit Tests', () => {
         const wrapper = mount(VacanciesPage, {
             global: {
                 plugins: [router],
-                stubs: { HotwordsChart: true },
             },
         });
         expect(wrapper.findAll('.vacancy-item')).toHaveLength(2);
@@ -317,5 +316,127 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         await vi.waitFor(async () => {
             expect(await db.applications.count()).toBe(1);
         });
+    });
+
+    it('VacanciesPage supports manual add, edit (redact), and delete via card SVG icons', async () => {
+        const router = createRouter({
+            history: createMemoryHistory(),
+            routes: [
+                { path: '/vacancies', component: VacanciesPage },
+                { path: '/settings', component: { template: '<div />' } },
+                { path: '/apply/:vacancyId?', component: { template: '<div />' } },
+            ],
+        });
+        await router.push('/vacancies');
+        await router.isReady();
+
+        const store = useAppStore();
+        await store.loadPlatforms();
+        await store.refreshDisplay();
+
+        const wrapper = mount(VacanciesPage, {
+            global: {
+                plugins: [router],
+            },
+        });
+
+        const addBtn = wrapper.findAll('button').find((b) => b.text().includes('Add Vacancy'));
+        await addBtn.trigger('click');
+        expect(wrapper.find('#vac-form-title').exists()).toBe(true);
+
+        await wrapper.find('#vac-form-title').setValue('Platform Engineer');
+        await wrapper.find('#vac-form-url').setValue('https://example.com/jobs/platform');
+        await wrapper.find('#vac-form-company').setValue('CloudCorp');
+        await wrapper.find('#vac-form-desc').setValue('Kubernetes and Docker role.');
+        await wrapper.find('form').trigger('submit.prevent');
+
+        await vi.waitFor(() => {
+            expect(wrapper.findAll('.vacancy-item')).toHaveLength(1);
+        });
+        expect(wrapper.text()).toContain('Platform Engineer');
+        expect(wrapper.text()).toContain('CloudCorp');
+
+        await wrapper.find('button[aria-label="Edit vacancy"]').trigger('click');
+        await wrapper.find('#vac-form-title').setValue('Staff Platform Engineer');
+        await wrapper.find('form').trigger('submit.prevent');
+
+        await vi.waitFor(() => {
+            expect(wrapper.text()).toContain('Staff Platform Engineer');
+        });
+
+        const origConfirm = window.confirm;
+        window.confirm = () => true;
+        try {
+            await wrapper.find('button[aria-label="Delete vacancy"]').trigger('click');
+            await vi.waitFor(() => {
+                expect(wrapper.findAll('.vacancy-item')).toHaveLength(0);
+            });
+            expect(await db.local_vacancies.count()).toBe(0);
+        } finally {
+            window.confirm = origConfirm;
+        }
+    });
+
+    it('VacanciesPage filters by work format, level, and sorts cleanly', async () => {
+        const router = createRouter({
+            history: createMemoryHistory(),
+            routes: [
+                { path: '/vacancies', component: VacanciesPage },
+                { path: '/settings', component: { template: '<div />' } },
+                { path: '/apply/:vacancyId?', component: { template: '<div />' } },
+            ],
+        });
+        await router.push('/vacancies');
+        await router.isReady();
+
+        const store = useAppStore();
+        store.vacancies = [
+            {
+                id: '00000000-0000-4000-8000-000000000801',
+                full_position_name: 'Junior Frontend Engineer',
+                source_host: 'indeed.com',
+                url: 'https://indeed.com/801',
+                address: 'Vilnius',
+                description: 'Hybrid role working with Vue 3 and TypeScript.',
+                status: 'complete',
+                skill_ids: [],
+                created_at: '2026-11-21T10:00:00Z',
+                updated_at: '2026-11-21T10:00:00Z',
+            },
+            {
+                id: '00000000-0000-4000-8000-000000000802',
+                full_position_name: 'Senior Backend Engineer',
+                source_host: 'weworkremotely.com',
+                url: 'https://weworkremotely.com/802',
+                address: 'Remote EU',
+                description: '100% Remote Full-time Java and PostgreSQL role. Salary $120,000.',
+                status: 'complete',
+                skill_ids: [],
+                created_at: '2026-11-20T10:00:00Z',
+                updated_at: '2026-11-20T10:00:00Z',
+            },
+        ];
+
+        const wrapper = mount(VacanciesPage, {
+            global: { plugins: [router] },
+        });
+        expect(wrapper.findAll('.vacancy-item')).toHaveLength(2);
+
+        const remotePill = wrapper.findAll('.filter-pill').find((b) => b.text() === 'Remote');
+        await remotePill.trigger('click');
+        expect(wrapper.findAll('.vacancy-item')).toHaveLength(1);
+        expect(wrapper.text()).toContain('Senior Backend Engineer');
+
+        await remotePill.trigger('click');
+        expect(wrapper.findAll('.vacancy-item')).toHaveLength(2);
+
+        await wrapper.find('#filter-level').setValue('Junior');
+        expect(wrapper.findAll('.vacancy-item')).toHaveLength(1);
+        expect(wrapper.text()).toContain('Junior Frontend Engineer');
+
+        await wrapper.find('.clear-filters-link').trigger('click');
+        await wrapper.find('#vacancies-sort').setValue('title_asc');
+        const titles = wrapper.findAll('.vacancy-title-btn').map((n) => n.text());
+        expect(titles).toEqual(['Junior Frontend Engineer', 'Senior Backend Engineer']);
     });
 });

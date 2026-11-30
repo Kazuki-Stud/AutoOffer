@@ -1259,6 +1259,43 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
         return true;
     }
 
+    if (request.action === 'save_vacancy') {
+        (async () => {
+            const incoming = request.vacancy || {};
+            let company_id = incoming.company_id ?? null;
+            if (incoming.company_name !== undefined) {
+                const cleanCo = String(incoming.company_name || '').trim().slice(0, 255);
+                company_id = cleanCo ? await getOrCreateByName('companies_dict', cleanCo) : null;
+            }
+            let skill_ids = Array.isArray(incoming.skill_ids) ? [...new Set(incoming.skill_ids)] : [];
+            if (Array.isArray(incoming.skills)) {
+                skill_ids = [];
+                for (const s of [...new Set(incoming.skills.map((x) => String(x).trim()).filter(Boolean))]) {
+                    skill_ids.push(await getOrCreateByName('skills', s));
+                }
+            }
+            const { company_name: _cn, skills: _sk, ...clean } = incoming;
+            const id = await saveVacancy(
+                { ...clean, company_id, skill_ids },
+                { source: clean.source || 'manual' }
+            );
+            const saved = await db.local_vacancies.get(id);
+            const company = saved?.company_id ? await db.companies_dict.get(saved.company_id) : null;
+            await notifyPwaTabsDataUpdated({ reason: 'vacancies_updated' });
+            sendResponse({ status: 'success', data: { ...saved, company_name: company?.name || null } });
+        })().catch((err) => sendResponse({ status: 'error', message: err.message }));
+        return true;
+    }
+
+    if (request.action === 'delete_vacancy') {
+        (async () => {
+            await deleteVacancy(request.id);
+            await notifyPwaTabsDataUpdated({ reason: 'vacancies_cleared' });
+            sendResponse({ status: 'success' });
+        })().catch((err) => sendResponse({ status: 'error', message: err.message }));
+        return true;
+    }
+
     if (request.action === 'get_platforms') {
         db.platforms_dict.toArray()
             .then((rows) => sendResponse({ status: 'success', data: rows }))

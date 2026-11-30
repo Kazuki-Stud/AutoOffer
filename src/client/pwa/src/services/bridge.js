@@ -24,7 +24,7 @@ const extId = getExtensionId();
 if (!extId) {
 return reject(
 new Error(
-'Chrome Extension ID is missing. Copy it from the extension popup and paste it in Settings & Sync.'
+'Chrome Extension ID is missing. Copy it from the extension popup and paste it in Settings.'
 )
 );
 }
@@ -48,7 +48,7 @@ new Error(
                 if (chrome.runtime.lastError) {
                     const raw = chrome.runtime.lastError.message || 'Unknown extension runtime error';
                     const msg = raw.includes('Receiving end does not exist')
-                        ? `Cannot reach extension "${extId}": it may be disabled, uninstalled, or the Extension ID in Settings & Sync is incorrect.`
+                        ? `Cannot reach extension "${extId}": it may be disabled, uninstalled, or the Extension ID in Settings is incorrect.`
                         : `Extension communication failed (${action}): ${raw}`;
                     return reject(new Error(msg));
                 }

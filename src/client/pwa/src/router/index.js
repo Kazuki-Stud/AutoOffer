@@ -36,7 +36,7 @@ export const routes = [
         path: '/settings',
         name: 'settings',
         component: () => import('../pages/SettingsPage.vue'),
-        meta: { label: 'Settings & Sync' },
+        meta: { label: 'Settings' },
     },
 ];
 

@@ -53,7 +53,7 @@ for (const vp of VIEWPORTS) {
             ['Applications', /#\/applications/],
             ['Jobs & Automation', /#\/jobs/],
             ['Profile & Resumes', /#\/profile/],
-            ['Settings & Sync', /#\/settings/],
+            ['Settings', /#\/settings/],
         ]) {
             await page.getByRole('link', { name: label, exact: true }).click();
             await expect(page).toHaveURL(urlRe);
@@ -102,7 +102,7 @@ test('toggles theme, scales text, and validates Profile form', async ({ page }) 
     );
     expect(listOverflow).toBe(false);
 
-    await page.getByRole('link', { name: 'Settings & Sync', exact: true }).click();
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await page.locator('#display-scale').selectOption('120');
     const rootFontSize = await page.evaluate(() => document.documentElement.style.fontSize);
     expect(rootFontSize).toBe('120%');
@@ -173,7 +173,7 @@ for (const vp of MODAL_VIEWPORTS) {
             await page.getByRole('button', { name: 'Save Resume Variant' }).click();
             await expect(page.locator('.resume-variant-card').first()).toContainText('Backend Resume');
 
-            await page.getByRole('link', { name: 'Settings & Sync', exact: true }).click();
+            await page.getByRole('link', { name: 'Settings', exact: true }).click();
             await page.locator('#ai-key').fill('sk-test-e2e-key');
             await page.getByRole('button', { name: 'Save AI Configuration' }).click();
             await expect(page.locator('.ai-config-row').first()).toContainText('gpt-4o-mini');

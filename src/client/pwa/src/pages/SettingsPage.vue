@@ -196,11 +196,14 @@
                 <span class="sync-status-indicator" :class="store.syncStatusType">{{ store.syncStatusText }}</span>
             </div>
         </div>
+
+        <HotwordsChart />
     </div>
 </template>
 
 <script setup>
 import { computed, reactive, ref } from 'vue';
+import HotwordsChart from '../components/HotwordsChart.vue';
 import { useDeviceInfo } from '../composables/useDeviceInfo.js';
 import { AI_MODEL_PRESETS } from '../models/constants.js';
 import { exportLocalBackup, importLocalBackup } from '../services/bridge.js';

@@ -750,7 +750,7 @@ async function runWithConsent(fn, endpointLabel) {
 function formatAiError(actionLabel, err) {
     const msg = err?.message || 'Unknown AI error';
     if (msg.includes('API key') || msg.includes('401') || msg.includes('403')) {
-        return `${actionLabel} failed: ${msg}. Open Settings & Sync to verify your API key or switch to Offline Local Similarity.`;
+        return `${actionLabel} failed: ${msg}. Open Settings to verify your API key or switch to Offline Local Similarity.`;
     }
     if (msg.includes('Failed to fetch') || msg.includes('NetworkError')) {
         return `${actionLabel} failed: cannot reach AI endpoint (${getEndpointLabel()}). Check the endpoint URL or ensure your local model server is running.`;
@@ -968,7 +968,7 @@ async function executeAutofill(reuseTabId = null) {
     if (!store.isExtensionConnected) {
         if (isSafeHttpUrl(vac.url)) {
             window.open(vac.url, '_blank', 'noopener,noreferrer');
-            applyStatus.value = 'Extension not connected — opened posting in a new tab for manual application. Pair the extension in Settings & Sync to enable autofill.';
+            applyStatus.value = 'Extension not connected — opened posting in a new tab for manual application. Pair the extension in Settings to enable autofill.';
         } else {
             applyStatus.value = 'Cannot open application page: vacancy URL is missing or invalid.';
             store.notify(applyStatus.value, 'error');

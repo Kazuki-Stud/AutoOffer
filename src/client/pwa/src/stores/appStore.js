@@ -15,6 +15,7 @@ import {
     newId,
     nowIso,
     recordAiConsent,
+    saveVacancy,
     setActiveAiConfiguration,
     setApplicationStatus,
     setDefaultProfile,
@@ -62,6 +63,14 @@ export const useAppStore = defineStore('app', {
         skillsMap: new Map(),
         resumesMap: new Map(),
         matchByVacancy: new Map(),
+        levels: [],
+        workFormats: [],
+        employmentTypes: [],
+        currencies: [],
+        levelsMap: new Map(),
+        workFormatsMap: new Map(),
+        employmentTypesMap: new Map(),
+        currenciesMap: new Map(),
 
         platforms: [],
         profiles: [],
@@ -288,13 +297,28 @@ export const useAppStore = defineStore('app', {
             await ensureDefaultProfile();
             await syncApplicationsFromBridge(this.isExtensionConnected);
 
-            const [allApps, companies, platforms, allResumes, allSkills, allMatches] = await Promise.all([
+            const [
+                allApps,
+                companies,
+                platforms,
+                allResumes,
+                allSkills,
+                allMatches,
+                levels,
+                workFormats,
+                employmentTypes,
+                currencies,
+            ] = await Promise.all([
                 db.applications.toArray(),
                 db.companies_dict.toArray(),
                 db.platforms_dict.toArray(),
                 db.resumes.toArray(),
                 db.skills.toArray(),
                 db.match_results.toArray(),
+                db.levels_dict.toArray(),
+                db.work_formats_dict.toArray(),
+                db.employment_types_dict.toArray(),
+                db.currencies_dict.toArray(),
             ]);
 
             this.allApplications = allApps.sort((a, b) => (b.applied_at || '').localeCompare(a.applied_at || ''));
@@ -302,6 +326,14 @@ export const useAppStore = defineStore('app', {
             this.platformsMap = new Map(platforms.map((p) => [p.id, p]));
             this.skillsMap = new Map(allSkills.map((s) => [s.id, s.name]));
             this.resumesMap = new Map(allResumes.map((r) => [r.id, r]));
+            this.levels = levels;
+            this.workFormats = workFormats;
+            this.employmentTypes = employmentTypes;
+            this.currencies = currencies;
+            this.levelsMap = new Map(levels.map((l) => [l.id, l]));
+            this.workFormatsMap = new Map(workFormats.map((w) => [w.id, w]));
+            this.employmentTypesMap = new Map(employmentTypes.map((e) => [e.id, e]));
+            this.currenciesMap = new Map(currencies.map((c) => [c.id, c]));
 
             const matchMap = new Map();
             for (const m of allMatches) {
@@ -673,6 +705,93 @@ export const useAppStore = defineStore('app', {
                 await deleteAiConfiguration(id);
                 await this.loadAiConfigs();
             }
+        },
+
+        async saveManualVacancy(payload) {
+            const cleanUrl = String(payload.url || '').trim();
+            let host = null;
+            try {
+                host = new URL(cleanUrl).hostname.replace(/^www\./, '').toLowerCase();
+            } catch {
+                throw new Error('A valid http(s) vacancy URL is required.');
+            }
+
+            let platform_id = payload.platform_id || null;
+            if (!platform_id && host) {
+                const matchedPlat = this.platforms.find((p) => host === p.code || host.endsWith('.' + p.code));
+                if (matchedPlat) platform_id = matchedPlat.id;
+            }
+            const source_host = platform_id ? null : host;
+
+            const cleanCompany = String(payload.company_name || '').trim().slice(0, 255);
+            const localCompanyId = cleanCompany ? await getOrCreateByName('companies_dict', cleanCompany) : null;
+
+            const cleanSkills = [...new Set(toStringArray(payload.skills))];
+            const localSkillIds = [];
+            for (const sk of cleanSkills) {
+                localSkillIds.push(await getOrCreateByName('skills', sk));
+            }
+
+            const desc = payload.description != null ? String(payload.description).trim() : '';
+            const record = {
+                id: payload.id || newId(),
+                platform_id,
+                source_host,
+                position_id: payload.position_id || null,
+                full_position_name: String(payload.full_position_name || '').trim().slice(0, 255),
+                company_id: localCompanyId,
+                address: String(payload.address || '').trim() || null,
+                region_id: null,
+                country_id: null,
+                city_id: null,
+                salary_from: payload.salary_from ?? null,
+                salary_to: payload.salary_to ?? null,
+                currency_id: payload.currency_id || null,
+                level_id: payload.level_id || null,
+                work_format_id: payload.work_format_id || null,
+                employment_type_id: payload.employment_type_id || null,
+                url: cleanUrl,
+                description: desc || null,
+                posted_at: payload.posted_at || null,
+                sync_level: 'none',
+                source: payload.source || 'manual',
+                status: desc ? 'complete' : 'new',
+                skill_ids: localSkillIds,
+            };
+
+            if (this.isExtensionConnected) {
+                const saved = await callExtension('save_vacancy', {
+                    vacancy: {
+                        ...record,
+                        company_name: cleanCompany,
+                        skills: cleanSkills,
+                    },
+                });
+                await mirrorVacanciesToLocalDb([
+                    {
+                        ...saved,
+                        company_id: localCompanyId,
+                        company_name: cleanCompany || null,
+                        skill_ids: localSkillIds,
+                    },
+                ]);
+            } else {
+                await saveVacancy(record, { source: record.source });
+            }
+
+            await this.refreshDisplay();
+            return record.id;
+        },
+
+        async removeVacancy(vacancyId) {
+            if (this.isExtensionConnected) {
+                await callExtension('delete_vacancy', { id: vacancyId });
+            }
+            const existsLocally = await db.local_vacancies.get(vacancyId);
+            if (existsLocally) {
+                await deleteVacancy(vacancyId);
+            }
+            await this.refreshDisplay();
         },
 
         async clearVacancies() {
