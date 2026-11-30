@@ -128,6 +128,57 @@
                 </div>
             </div>
 
+            <div v-show="filtersExpanded" class="skills-filter-panel">
+                <div class="filter-field">
+                    <label for="filter-skill-input">Skills Filter (Enter or + to include, − to exclude, | for OR)</label>
+                    <div class="skill-input-row">
+                        <div class="skill-autofill-wrap">
+                            <div v-if="skillInput" class="skill-ghost-overlay" aria-hidden="true">
+                                <span class="skill-ghost-typed">{{ skillInput }}</span><span v-if="ghostSuffix" class="skill-ghost-rest">{{ ghostSuffix }}</span>
+                            </div>
+                            <input
+                                id="filter-skill-input"
+                                v-model="skillInput"
+                                type="text"
+                                class="skill-autofill-input"
+                                :class="{ 'has-inline-hint': Boolean(suggestedSkill && !ghostSuffix) }"
+                                placeholder="Type a skill (e.g. Ja → Java, or Java | Kotlin)..."
+                                autocomplete="off"
+                                spellcheck="false"
+                                @input="skillNoMatchMsg = ''"
+                                @keydown="onSkillKeydown"
+                            />
+                            <span v-if="suggestedSkill && !ghostSuffix" class="skill-inline-hint" aria-hidden="true">
+                                → {{ suggestedSkill }}
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            class="skill-action-btn skill-action-btn--include"
+                            aria-label="Include skill"
+                            title="Include skill (Enter)"
+                            @click="commitSkill('include')"
+                        >
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+                                <path d="M12 5v14M5 12h14" />
+                            </svg>
+                        </button>
+                        <button
+                            type="button"
+                            class="skill-action-btn skill-action-btn--exclude"
+                            aria-label="Exclude skill"
+                            title="Exclude skill"
+                            @click="commitSkill('exclude')"
+                        >
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+                                <path d="M5 12h14" />
+                            </svg>
+                        </button>
+                    </div>
+                    <div v-if="skillNoMatchMsg" class="skill-nomatch-msg" role="status">{{ skillNoMatchMsg }}</div>
+                </div>
+            </div>
+
             <div v-if="activeFilterChips.length" class="active-filters-bar">
                 <button
                     v-for="chip in activeFilterChips"
@@ -281,7 +332,7 @@
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import VacancyFormModal from '../components/VacancyFormModal.vue';
-import { APPLICATION_STATUSES } from '../models/constants.js';
+import { APPLICATION_STATUSES, KNOWN_SKILLS } from '../models/constants.js';
 import { logger } from '../services/logger.js';
 import { useAppStore } from '../stores/appStore.js';
 import { formatDate, isSafeHttpUrl } from '../utils/helpers.js';
@@ -302,6 +353,10 @@ const appStatusFilter = ref('');
 const dateFilter = ref('all');
 const hasSalaryOnly = ref(false);
 const hasDescriptionOnly = ref(false);
+const skillInput = ref('');
+const skillNoMatchMsg = ref('');
+const includeGroups = ref([]);
+const excludeGroups = ref([]);
 const sortBy = ref('posted_desc');
 
 const WORK_FORMAT_OPTIONS = [
@@ -322,6 +377,179 @@ function setLayout(next) {
     localStorage.setItem('ao_vacancies_layout', next);
 }
 
+function findBestMatchingSkill(rawQuery) {
+    const q = String(rawQuery || '').trim().toLowerCase();
+    if (!q) return null;
+
+    const list = availableSkills.value;
+    const exact = list.find((s) => s.toLowerCase() === q);
+    if (exact) return exact;
+
+    const prefixMatches = list.filter((s) => s.toLowerCase().startsWith(q));
+    if (prefixMatches.length) {
+        prefixMatches.sort((a, b) => a.length - b.length);
+        return prefixMatches[0];
+    }
+
+    if (q.length >= 2) {
+        const wordMatches = list.filter((s) =>
+            s
+                .toLowerCase()
+                .split(/[\s/.-]+/)
+                .some((part) => part.startsWith(q))
+        );
+        if (wordMatches.length) {
+            wordMatches.sort((a, b) => a.length - b.length);
+            return wordMatches[0];
+        }
+
+        const subMatches = list.filter((s) => s.toLowerCase().includes(q));
+        if (subMatches.length) {
+            subMatches.sort((a, b) => a.length - b.length);
+            return subMatches[0];
+        }
+    }
+
+    return null;
+}
+
+function getActiveSkillSegment(raw) {
+    const str = String(raw || '');
+    const pipeIdx = str.lastIndexOf('|');
+    const rawSegment = pipeIdx === -1 ? str : str.slice(pipeIdx + 1);
+    const trimmedStart = rawSegment.replace(/^\s+/, '');
+    const prefixUpToSegment = (pipeIdx === -1 ? '' : str.slice(0, pipeIdx + 1)) + rawSegment.slice(0, rawSegment.length - trimmedStart.length);
+    return { segment: trimmedStart, prefixUpToSegment };
+}
+
+const suggestedSkill = computed(() => {
+    const { segment } = getActiveSkillSegment(skillInput.value);
+    return findBestMatchingSkill(segment);
+});
+
+const ghostSuffix = computed(() => {
+    const { segment } = getActiveSkillSegment(skillInput.value);
+    const match = suggestedSkill.value;
+    if (!segment || !match) return '';
+    if (!match.toLowerCase().startsWith(segment.toLowerCase())) return '';
+    return match.slice(segment.length);
+});
+
+function groupKey(terms) {
+    return terms.map((t) => t.toLowerCase()).join('|');
+}
+
+function commitSkill(mode = 'include') {
+    const raw = skillInput.value.trim();
+    if (!raw) return;
+
+    const appendToLastInclude = mode === 'include' && raw.startsWith('|') && includeGroups.value.length > 0;
+    const rawParts = (appendToLastInclude ? raw.slice(1) : raw)
+        .split('|')
+        .map((s) => s.trim());
+
+    if (!rawParts.length || rawParts.some((p) => !p)) {
+        skillNoMatchMsg.value = `No matching skill found for "${raw}".`;
+        return;
+    }
+
+    const resolved = [];
+    const seen = new Set();
+    for (const part of rawParts) {
+        const matched = findBestMatchingSkill(part);
+        if (!matched) {
+            skillNoMatchMsg.value = `No matching skill found for "${part}".`;
+            return;
+        }
+        const low = matched.toLowerCase();
+        if (!seen.has(low)) {
+            seen.add(low);
+            resolved.push(matched);
+        }
+    }
+
+    skillNoMatchMsg.value = '';
+
+    if (appendToLastInclude) {
+        const next = [...includeGroups.value];
+        const last = [...next[next.length - 1]];
+        const lastLow = new Set(last.map((t) => t.toLowerCase()));
+        for (const r of resolved) {
+            if (!lastLow.has(r.toLowerCase())) {
+                lastLow.add(r.toLowerCase());
+                last.push(r);
+            }
+        }
+        next[next.length - 1] = last;
+        includeGroups.value = next;
+        skillInput.value = '';
+        return;
+    }
+
+    const key = groupKey(resolved);
+    if (mode === 'exclude') {
+        includeGroups.value = includeGroups.value.filter((g) => groupKey(g) !== key);
+        if (!excludeGroups.value.some((g) => groupKey(g) === key)) {
+            excludeGroups.value = [...excludeGroups.value, resolved];
+        }
+    } else {
+        excludeGroups.value = excludeGroups.value.filter((g) => groupKey(g) !== key);
+        if (!includeGroups.value.some((g) => groupKey(g) === key)) {
+            includeGroups.value = [...includeGroups.value, resolved];
+        }
+    }
+    skillInput.value = '';
+}
+
+function acceptSuggestedSkill() {
+    const match = suggestedSkill.value;
+    if (!match) return false;
+    const { segment, prefixUpToSegment } = getActiveSkillSegment(skillInput.value);
+    if (!segment || segment.trim().toLowerCase() === match.toLowerCase()) return false;
+    skillInput.value = `${prefixUpToSegment}${match}`;
+    return true;
+}
+
+function onSkillKeydown(e) {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        commitSkill('include');
+        return;
+    }
+    if (e.key === 'Tab') {
+        if (acceptSuggestedSkill()) e.preventDefault();
+        return;
+    }
+    if (e.key === 'ArrowRight') {
+        const el = e.target;
+        if (el.selectionStart === el.value.length && el.selectionEnd === el.value.length) {
+            if (acceptSuggestedSkill()) e.preventDefault();
+        }
+    }
+}
+
+function removeIncludeGroup(key) {
+    includeGroups.value = includeGroups.value.filter((g) => groupKey(g) !== key);
+}
+
+function removeExcludeGroup(key) {
+    excludeGroups.value = excludeGroups.value.filter((g) => groupKey(g) !== key);
+}
+
+function buildSkillRegex(skill) {
+    const esc = String(skill || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?<![a-z0-9+#.])${esc}(?![a-z0-9+#.])`, 'i');
+}
+
+function vacancyMatchesSkill(item, skill, prebuiltRegex = null) {
+    const low = skill.toLowerCase();
+    const detected = skillsFor(item);
+    if (detected.some((s) => s.toLowerCase() === low)) return true;
+    const re = prebuiltRegex || buildSkillRegex(skill);
+    const hay = `${item.full_position_name || ''}\n${item.description || ''}`;
+    return re.test(hay);
+}
+
 function resetFilters() {
     filterText.value = '';
     workFormatFilter.value = '';
@@ -332,6 +560,10 @@ function resetFilters() {
     dateFilter.value = 'all';
     hasSalaryOnly.value = false;
     hasDescriptionOnly.value = false;
+    skillInput.value = '';
+    skillNoMatchMsg.value = '';
+    includeGroups.value = [];
+    excludeGroups.value = [];
     sortBy.value = 'posted_desc';
 }
 
@@ -451,8 +683,25 @@ const availableSources = computed(() => {
     return [...set].sort((a, b) => a.localeCompare(b));
 });
 
+const availableSkills = computed(() => {
+    const counts = new Map();
+    for (const v of store.vacancies) {
+        for (const sk of skillsFor(v)) {
+            counts.set(sk, (counts.get(sk) || 0) + 1);
+        }
+    }
+    const fromVacancies = [...counts.entries()]
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .map(([name]) => name);
+    const seen = new Set(fromVacancies.map((s) => s.toLowerCase()));
+    for (const sk of KNOWN_SKILLS) {
+        if (!seen.has(sk.toLowerCase())) fromVacancies.push(sk);
+    }
+    return fromVacancies;
+});
+
 const advancedFilterCount = computed(() => {
-    let n = 0;
+    let n = includeGroups.value.length + excludeGroups.value.length;
     if (levelFilter.value) n++;
     if (employmentFilter.value) n++;
     if (sourceFilter.value) n++;
@@ -495,11 +744,21 @@ const activeFilterChips = computed(() => {
     if (hasDescriptionOnly.value) {
         chips.push({ key: 'desc', label: 'Full Description', clear: () => { hasDescriptionOnly.value = false; } });
     }
+    for (const grp of includeGroups.value) {
+        const key = groupKey(grp);
+        chips.push({ key: `inc-${key}`, label: `+ ${grp.join(' | ')}`, clear: () => removeIncludeGroup(key) });
+    }
+    for (const grp of excludeGroups.value) {
+        const key = groupKey(grp);
+        chips.push({ key: `exc-${key}`, label: `− ${grp.join(' | ')}`, clear: () => removeExcludeGroup(key) });
+    }
     return chips;
 });
 
 const filteredVacancies = computed(() => {
     const q = filterText.value.trim().toLowerCase();
+    const incChecks = includeGroups.value.map((grp) => grp.map((sk) => [sk, buildSkillRegex(sk)]));
+    const excChecks = excludeGroups.value.map((grp) => grp.map((sk) => [sk, buildSkillRegex(sk)]));
     let cutoff = 0;
     if (dateFilter.value !== 'all') {
         const days = dateFilter.value === 'today' ? 1 : dateFilter.value === '7days' ? 7 : 30;
@@ -511,6 +770,11 @@ const filteredVacancies = computed(() => {
         if (employmentFilter.value && resolveEmploymentType(v) !== employmentFilter.value) return false;
         if (hasSalaryOnly.value && !resolveSalaryInfo(v).hasSalary) return false;
         if (hasDescriptionOnly.value && !(v.description && v.description.trim().length > 0)) return false;
+        if (incChecks.length) {
+            const matchedAll = incChecks.every((grp) => grp.some(([sk, re]) => vacancyMatchesSkill(v, sk, re)));
+            if (!matchedAll) return false;
+        }
+        if (excChecks.some((grp) => grp.some(([sk, re]) => vacancyMatchesSkill(v, sk, re)))) return false;
         if (sourceFilter.value && store.resolveSourceLabel(v) !== sourceFilter.value) return false;
         const app = store.applicationsByVacancy.get(v.id);
         if (appStatusFilter.value === 'none' && app) return false;

@@ -439,4 +439,88 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         const titles = wrapper.findAll('.vacancy-title-btn').map((n) => n.text());
         expect(titles).toEqual(['Junior Frontend Engineer', 'Senior Backend Engineer']);
     });
+
+    it('VacanciesPage autofills best matching skill and filters by include/exclude', async () => {
+        const router = createRouter({
+            history: createMemoryHistory(),
+            routes: [
+                { path: '/vacancies', component: VacanciesPage },
+                { path: '/settings', component: { template: '<div />' } },
+                { path: '/apply/:vacancyId?', component: { template: '<div />' } },
+            ],
+        });
+        await router.push('/vacancies');
+        await router.isReady();
+
+        const store = useAppStore();
+        store.vacancies = [
+            {
+                id: '00000000-0000-4000-8000-000000000811',
+                full_position_name: 'Java Backend Engineer',
+                source_host: 'indeed.com',
+                url: 'https://indeed.com/811',
+                description: 'Java, PostgreSQL, and Docker role.',
+                status: 'complete',
+                skill_ids: [],
+                created_at: '2026-11-21T10:00:00Z',
+                updated_at: '2026-11-21T10:00:00Z',
+            },
+            {
+                id: '00000000-0000-4000-8000-000000000812',
+                full_position_name: 'Full Stack Java & PHP Developer',
+                source_host: 'indeed.com',
+                url: 'https://indeed.com/812',
+                description: 'Maintain Java services and legacy PHP portals.',
+                status: 'complete',
+                skill_ids: [],
+                created_at: '2026-11-20T10:00:00Z',
+                updated_at: '2026-11-20T10:00:00Z',
+            },
+            {
+                id: '00000000-0000-4000-8000-000000000813',
+                full_position_name: 'Frontend JavaScript Engineer',
+                source_host: 'indeed.com',
+                url: 'https://indeed.com/813',
+                description: 'JavaScript, Vue, and Docker.',
+                status: 'complete',
+                skill_ids: [],
+                created_at: '2026-11-19T10:00:00Z',
+                updated_at: '2026-11-19T10:00:00Z',
+            },
+        ];
+
+        const wrapper = mount(VacanciesPage, {
+            global: { plugins: [router] },
+        });
+        expect(wrapper.findAll('.vacancy-item')).toHaveLength(3);
+
+        // Typing "Ja" autofills ghost text "va" (for Java) and Enter includes Java (not JavaScript)
+        const skillInput = wrapper.find('#filter-skill-input');
+        await skillInput.setValue('Ja');
+        expect(wrapper.find('.skill-ghost-rest').text()).toBe('va');
+        await skillInput.trigger('keydown', { key: 'Enter' });
+        expect(wrapper.find('.active-filter-chip').text()).toContain('+ Java');
+        expect(wrapper.findAll('.vacancy-item')).toHaveLength(2);
+
+        // Typing an unknown skill and pressing Enter does not add anything
+        await skillInput.setValue('NotARealSkillXyz');
+        await skillInput.trigger('keydown', { key: 'Enter' });
+        expect(wrapper.findAll('.active-filter-chip')).toHaveLength(1);
+        expect(wrapper.find('.skill-nomatch-msg').exists()).toBe(true);
+
+        // Exclude "PHP" via minus button -> leaves only Java Backend Engineer
+        await skillInput.setValue('PHP');
+        await wrapper.find('button[aria-label="Exclude skill"]').trigger('click');
+        expect(wrapper.findAll('.active-filter-chip').map((c) => c.text())).toContain('− PHP ×');
+        expect(wrapper.findAll('.vacancy-item')).toHaveLength(1);
+        expect(wrapper.text()).toContain('Java Backend Engineer');
+
+        // Clear and test "|" OR operator with inline autofill: "Ja | Vu" -> "+ Java | Vue"
+        await wrapper.find('.clear-filters-link').trigger('click');
+        await skillInput.setValue('Ja | Vu');
+        expect(wrapper.find('.skill-ghost-rest').text()).toBe('e');
+        await skillInput.trigger('keydown', { key: 'Enter' });
+        expect(wrapper.find('.active-filter-chip').text()).toContain('+ Java | Vue');
+        expect(wrapper.findAll('.vacancy-item')).toHaveLength(3);
+    });
 });

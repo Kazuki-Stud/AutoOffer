@@ -810,6 +810,140 @@ ao-modal[open],
     color: var(--text-muted);
 }
 
+.skills-filter-panel {
+    display: block;
+}
+
+.skill-input-row {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+}
+
+.skill-autofill-wrap {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    transition: border-color 0.2s ease;
+}
+
+.skill-autofill-wrap:focus-within {
+    border-color: var(--color-primary);
+}
+
+.skill-ghost-overlay {
+    position: absolute;
+    inset: 0;
+    padding: 8px 12px;
+    font-size: 0.85rem;
+    line-height: 1.4;
+    font-family: inherit;
+    white-space: pre;
+    pointer-events: none;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+}
+
+.skill-ghost-typed {
+    color: transparent;
+}
+
+.skill-ghost-rest {
+    color: var(--input-placeholder);
+}
+
+.skill-autofill-wrap .skill-autofill-input {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    padding: 8px 12px;
+    font-size: 0.85rem;
+    line-height: 1.4;
+    color: var(--input-text);
+    outline: none;
+    font-family: inherit;
+}
+
+.skill-autofill-wrap .skill-autofill-input.has-inline-hint {
+    padding-right: 120px;
+}
+
+.skill-inline-hint {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--input-placeholder);
+    pointer-events: none;
+    white-space: nowrap;
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.skill-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    min-height: 38px;
+    padding: 0;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background: var(--input-bg);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: all 0.15s ease;
+}
+
+.skill-action-btn--include {
+    color: var(--pill-complete-text);
+    border-color: var(--pill-complete-border);
+    background: var(--pill-complete-bg);
+}
+
+.skill-action-btn--include:hover {
+    filter: brightness(1.1);
+}
+
+.skill-action-btn--exclude {
+    color: #f87171;
+    border-color: rgba(239, 68, 68, 0.45);
+    background: rgba(239, 68, 68, 0.14);
+}
+
+.skill-action-btn--exclude:hover {
+    background: rgba(239, 68, 68, 0.25);
+}
+
+[data-theme='light'] .skill-action-btn--exclude {
+    color: #b91c1c;
+    border-color: #fca5a5;
+    background: #fee2e2;
+}
+
+.skill-nomatch-msg {
+    font-size: 0.76rem;
+    color: #f87171;
+    margin-top: 2px;
+}
+
+[data-theme='light'] .skill-nomatch-msg {
+    color: #b91c1c;
+}
+
 .active-filters-bar {
     display: flex;
     align-items: center;
@@ -2237,6 +2371,8 @@ line-height: 1.4;
     .btn-xs,
     .view-mode-btn,
     .filter-pill,
+    .skill-action-btn,
+    .skill-autofill-wrap,
     .active-filter-chip,
     .clear-filters-link,
     .sort-control,
@@ -2262,7 +2398,8 @@ line-height: 1.4;
 
     .ao-modal-close,
     .ao-toast-close,
-    .theme-toggle-pill {
+    .theme-toggle-pill,
+    .skill-action-btn {
         min-width: 44px;
     }
 
@@ -2379,6 +2516,7 @@ line-height: 1.4;
         max-width: 100%;
     }
     .vacancy-salary-row,
+    .skill-input-row,
     .sort-control {
         flex-wrap: wrap;
     }
