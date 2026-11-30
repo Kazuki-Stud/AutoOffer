@@ -3,6 +3,14 @@
   "info": {
     "title": "AutoOffer Registry API",
     "description": "Public vacancy registry, selector registry & admin moderation API",
+    "contact": {
+      "name": "AutoOffer Maintainers",
+      "url": "https://github.com/Kazuki-Stud/AutoOffer"
+    },
+    "license": {
+      "name": "MIT",
+      "url": "https://opensource.org/licenses/MIT"
+    },
     "version": "0.1.0"
   },
   "servers": [
@@ -103,8 +111,12 @@
                 }
               }
             }
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptableError"
           }
-        }
+        },
+        "security": []
       },
       "post": {
         "tags": [
@@ -157,6 +169,9 @@
         "security": [
           {
             "bearerAuth": []
+          },
+          {
+            "deviceIdHeader": []
           }
         ]
       }
@@ -213,6 +228,9 @@
         "security": [
           {
             "bearerAuth": []
+          },
+          {
+            "deviceIdHeader": []
           }
         ]
       }
@@ -255,7 +273,8 @@
               }
             }
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/devices/register": {
@@ -296,7 +315,8 @@
               }
             }
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/admin/vacancies/{id}/verify": {
@@ -594,6 +614,9 @@
                 }
               }
             }
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptableError"
           }
         },
         "security": [
@@ -613,6 +636,9 @@
         "responses": {
           "204": {
             "description": "Data mart rebuilt"
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptableError"
           }
         },
         "security": [
@@ -700,7 +726,8 @@
               }
             }
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/admin/auth/change-password": {
@@ -855,8 +882,12 @@
                 }
               }
             }
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptableError"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/skills/hotwords": {
@@ -890,8 +921,12 @@
                 }
               }
             }
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptableError"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/registry/whitelist": {
@@ -914,8 +949,12 @@
                 }
               }
             }
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptableError"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/registry/selectors": {
@@ -949,8 +988,12 @@
                 }
               }
             }
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptableError"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/health": {
@@ -970,8 +1013,12 @@
                 }
               }
             }
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptableError"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/dictionaries/bootstrap": {
@@ -991,8 +1038,12 @@
                 }
               }
             }
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptableError"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/analytics/skills-demand": {
@@ -1012,8 +1063,12 @@
                 }
               }
             }
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptableError"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/analytics/salary-by-country": {
@@ -1033,8 +1088,12 @@
                 }
               }
             }
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptableError"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/admin/selectors/queue": {
@@ -1057,6 +1116,9 @@
                 }
               }
             }
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptableError"
           }
         },
         "security": [
@@ -1503,15 +1565,15 @@
             "type": "integer",
             "format": "int32"
           },
-          "numberOfElements": {
-            "type": "integer",
-            "format": "int32"
+          "sort": {
+            "$ref": "#/components/schemas/SortObject"
           },
           "pageable": {
             "$ref": "#/components/schemas/PageableObject"
           },
-          "sort": {
-            "$ref": "#/components/schemas/SortObject"
+          "numberOfElements": {
+            "type": "integer",
+            "format": "int32"
           },
           "first": {
             "type": "boolean"
@@ -1531,6 +1593,9 @@
             "type": "integer",
             "format": "int64"
           },
+          "sort": {
+            "$ref": "#/components/schemas/SortObject"
+          },
           "paged": {
             "type": "boolean"
           },
@@ -1541,9 +1606,6 @@
           "pageSize": {
             "type": "integer",
             "format": "int32"
-          },
-          "sort": {
-            "$ref": "#/components/schemas/SortObject"
           },
           "unpaged": {
             "type": "boolean"
@@ -1980,7 +2042,18 @@
         }
       }
     },
+    "responses": {
+      "NotAcceptableError": {
+        "description": "Requested media type is not acceptable (endpoint produces application/json)"
+      }
+    },
     "securitySchemes": {
+      "deviceIdHeader": {
+        "type": "apiKey",
+        "description": "Pseudonymous client UUID required alongside bearerAuth on device endpoints",
+        "name": "X-Device-Id",
+        "in": "header"
+      },
       "bearerAuth": {
         "type": "http",
         "scheme": "bearer",

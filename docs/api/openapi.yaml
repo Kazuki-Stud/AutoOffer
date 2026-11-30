@@ -56,6 +56,7 @@ paths:
       summary: Check API health
       description: Lightweight application health check returning `UP` when the Spring Web context is serving requests.
       operationId: health
+      security: []
       responses:
         "200":
           description: Service is up
@@ -72,6 +73,7 @@ paths:
       summary: Register pseudonymous device or rotate bearer token
       description: Registers a client-generated random UUID (`pseudonymousId`) or rotates its 256-bit bearer token. Only the HMAC-SHA-256 hash is persisted.
       operationId: register
+      security: []
       requestBody:
         required: true
         content:
@@ -100,6 +102,7 @@ paths:
       summary: Fetch platform permission whitelist (US 1.1)
       description: Returns automated-collection permission status (`none`, `pending`, `granted`) for all registered job boards. Cached in Redis (`10m` TTL).
       operationId: getWhitelist
+      security: []
       responses:
         "200":
           description: Platform whitelist
@@ -127,6 +130,7 @@ paths:
       summary: Fetch active approved selectors
       description: Returns active, admin-approved CSS/XPath selectors. Pass `since` (ISO-8601) for incremental polling. Unfiltered responses are cached in Redis (`5m` TTL).
       operationId: getSelectors
+      security: []
       parameters:
         - name: since
           in: query
@@ -164,6 +168,7 @@ paths:
       summary: Fetch all reference dictionaries in one payload
       description: Returns platforms, selector tasks, element types, currencies, regions, countries, cities, levels, work formats, employment types, and positions. Cached in Redis (`30m` TTL).
       operationId: bootstrap
+      security: []
       responses:
         "200":
           description: Reference dictionaries payload
@@ -178,6 +183,7 @@ paths:
       summary: Autocomplete skills
       description: Searches `autooffer.skills` with escaped `ILIKE` matching, prioritizing verified skills (max 20 results).
       operationId: searchSkills
+      security: []
       parameters:
         - name: q
           in: query
@@ -210,6 +216,7 @@ paths:
       summary: Most frequent skills per position
       description: Queries `mv_skill_hotwords` (refreshed every 10 minutes) for the top 50 skills, optionally filtered by `positionId`. Cached in Redis (`10m` TTL).
       operationId: hotwords
+      security: []
       parameters:
         - name: positionId
           in: query
@@ -242,6 +249,7 @@ paths:
       summary: List active vacancies
       description: Returns paginated active vacancies from `v_vacancies_full`, optionally filtered by `platformCode`. Page size is capped at `100`.
       operationId: list
+      security: []
       parameters:
         - name: platformCode
           in: query
@@ -384,6 +392,7 @@ paths:
       summary: Submit an anonymous GDPR Art. 17 removal request
       description: Creates an open takedown ticket for a vacancy URL without storing any personal data about the requester.
       operationId: submit_1
+      security: []
       requestBody:
         required: true
         content:
@@ -412,6 +421,7 @@ paths:
       summary: Top skills per position with window ranking (ClickHouse)
       description: Queries `autooffer_olap.v_top_skills_by_position` (`skill_rank <= 10`) in ClickHouse `FORMAT JSON`.
       operationId: topSkills
+      security: []
       responses:
         "200":
           description: ClickHouse JSON result containing `data` array of `ClickHouseSkillDemandRow`
@@ -426,6 +436,7 @@ paths:
       summary: Salary medians & vacancy counts by country (ClickHouse)
       description: Queries `autooffer_olap.stg_vacancies FINAL` in ClickHouse `FORMAT JSON` for active vacancies with EUR-normalized salaries.
       operationId: salaryByCountry
+      security: []
       responses:
         "200":
           description: ClickHouse JSON result containing `data` array of country salary aggregations
@@ -440,6 +451,7 @@ paths:
       summary: Authenticate admin and return Bearer JWT
       description: Verifies active administrator credentials via BCrypt and returns a signed HS256 JWT.
       operationId: login
+      security: []
       requestBody:
         required: true
         content:
