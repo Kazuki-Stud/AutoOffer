@@ -1,13 +1,13 @@
 name: Deploy static content to Pages
 
 on:
-push:
-branches: ["main"]
-paths:
-- "src/client/pwa/**"
-- "src/client/extension/**"
-- ".github/workflows/static.yml"
-workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - "src/client/pwa/**"
+      - "src/client/extension/**"
+      - ".github/workflows/static.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -39,13 +39,13 @@ jobs:
         working-directory: src/client/extension
 
       - name: Install PWA dependencies
-      run: npm ci
-      working-directory: src/client/pwa
+        run: npm ci
+        working-directory: src/client/pwa
 
       - name: Audit extension & PWA dependencies (high/critical)
-      run: |
-      npm audit --audit-level=high --prefix src/client/extension
-      npm audit --audit-level=high --prefix src/client/pwa
+        run: |
+          npm audit --audit-level=high --prefix src/client/extension
+          npm audit --audit-level=high --prefix src/client/pwa
 
       - name: Build PWA
         run: npm run build
