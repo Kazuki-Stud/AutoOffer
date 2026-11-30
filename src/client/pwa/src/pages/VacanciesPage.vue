@@ -176,6 +176,7 @@
                                 </button>
                             </div>
                             <div class="vacancy-card-actions">
+                                <span class="vacancy-source-badge">{{ store.resolveSourceLabel(item) }}</span>
                                 <button
                                     type="button"
                                     class="vacancy-icon-btn"
@@ -183,7 +184,7 @@
                                     title="Edit vacancy"
                                     @click.stop="openEditVacancy(item)"
                                 >
-                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                         <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
                                         <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
                                     </svg>
@@ -195,7 +196,7 @@
                                     title="Delete vacancy"
                                     @click.stop="confirmDeleteVacancy(item)"
                                 >
-                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                         <polyline points="3 6 5 6 21 6" />
                                         <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
                                         <line x1="10" y1="11" x2="10" y2="17" />
@@ -204,9 +205,8 @@
                                 </button>
                             </div>
                         </div>
-                        <div class="vacancy-company-source-row">
+                        <div class="vacancy-company-row">
                             <span class="vacancy-company">{{ store.resolveCompanyLabel(item) || 'Company not specified' }}</span>
-                            <span class="vacancy-source-badge">{{ store.resolveSourceLabel(item) }}</span>
                         </div>
                         <div v-if="badgesFor(item).length" class="vacancy-badges-row">
                             <span v-for="badge in badgesFor(item)" :key="badge.text" class="vacancy-meta-pill" :class="badge.cls">
@@ -217,12 +217,20 @@
                             {{ item.description.replace(/\s+/g, ' ').trim() }}
                         </p>
                         <div v-if="skillsFor(item).length" class="vacancy-skills-preview">
-                            <span v-for="sk in skillsFor(item).slice(0, layout === 'list' ? 6 : 4)" :key="sk" class="skill-chip-sm">{{ sk }}</span>
+                            <template v-for="(sk, idx) in skillsFor(item).slice(0, layout === 'list' ? 6 : 4)" :key="sk">
+                                <span class="skill-chip-sm">{{ sk }}</span>
+                                <span
+                                    v-if="idx < Math.min(skillsFor(item).length, layout === 'list' ? 6 : 4) - 1"
+                                    class="skill-dot"
+                                    aria-hidden="true"
+                                >•</span>
+                            </template>
                         </div>
                     </div>
 
-                    <div :class="layout === 'list' ? 'vacancy-list-aside' : ''">
-                        <div class="vacancy-meta-row">
+                    <div :class="layout === 'list' ? 'vacancy-list-aside' : 'vacancy-footer'">
+                        <div class="vacancy-footer-meta">
+                            <span class="vacancy-date">{{ item.posted_at ? `Posted ${formatDate(item.posted_at)}` : 'Post date N/A' }}</span>
                             <a
                                 class="vacancy-link"
                                 :href="isSafeHttpUrl(item.url) ? item.url : '#'"
@@ -232,14 +240,10 @@
                             >
                                 <span>Open original</span>
                             </a>
-                            <button type="button" class="secondary-btn btn-xs" @click.stop="openReviewApply(item)">
-                                Review &amp; Apply
-                            </button>
                         </div>
-                        <div class="vacancy-footer">
-                            <span class="vacancy-date">{{ item.posted_at ? `Posted ${formatDate(item.posted_at)}` : 'Post date N/A' }}</span>
+                        <div class="vacancy-footer-actions">
                             <select
-                                class="form-select ao-select-compact"
+                                class="form-select ao-select-compact vacancy-status-select"
                                 :value="store.applicationsByVacancy.get(item.id)?.status || ''"
                                 aria-label="Application status"
                                 @click.stop
@@ -248,6 +252,9 @@
                                 <option value="">Not Applied</option>
                                 <option v-for="st in APPLICATION_STATUSES" :key="st" :value="st">{{ st }}</option>
                             </select>
+                            <button type="button" class="primary-btn vacancy-apply-btn" @click.stop="openReviewApply(item)">
+                                Review &amp; Apply
+                            </button>
                         </div>
                     </div>
                 </div>
