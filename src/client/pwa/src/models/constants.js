@@ -23,4 +23,4 @@ export const AI_MODEL_PRESETS = {
     local_cosine: ['local-cosine'],
 };
 
-export const APPLICATION_STATUSES = ['Applied', 'Screening', 'Interview', 'Offered', 'Rejected'];
+export const APPLICATION_STATUSES = ['Draft', 'Applied', 'Screening', 'Interview', 'Offered', 'Rejected'];

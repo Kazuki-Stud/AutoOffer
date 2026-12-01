@@ -263,14 +263,14 @@ export async function saveCoverLetter({
   });
 }
 
-export async function createApplication({ profile_id, vacancy_id, resume_id = null, cover_letter_id = null, match_score = null }) {
+export async function createApplication({ profile_id, vacancy_id, resume_id = null, cover_letter_id = null, match_score = null, status = 'Applied' }) {
   return db.transaction('rw', [db.applications, db.local_vacancies, db.resumes], async () => {
     if (!(await db.local_vacancies.get(vacancy_id))) throw new Error('vacancy not found');
     if (resume_id && !(await db.resumes.get(resume_id))) throw new Error('resume not found');
     const now = nowIso();
     const record = {
       id: newId(), profile_id, vacancy_id, resume_id, cover_letter_id, match_score,
-      status: 'Applied', applied_at: now, status_changed_at: now,
+      status: status || 'Applied', applied_at: now, status_changed_at: now,
     };
     try {
       await db.applications.add(record);

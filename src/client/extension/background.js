@@ -917,10 +917,8 @@ async function recordSubmittedApplication({
                 resume_id,
                 cover_letter_id,
                 match_score: cleanScore,
+                status: status || 'Applied',
         });
-        if (status && status !== 'Applied') {
-            await setApplicationStatus(appId, status);
-        }
         if (notes !== undefined) {
             await db.applications.update(appId, { notes: notes || null });
         }

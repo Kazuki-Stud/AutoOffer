@@ -329,11 +329,18 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         await vi.waitFor(() => {
             expect(wrapper.find('#apply-letter-textarea').element.value).toContain('strong TypeScript and Vue skills');
         });
+        await vi.waitFor(async () => {
+            const apps = await db.applications.toArray();
+            expect(apps).toHaveLength(1);
+            expect(apps[0].status).toBe('Draft');
+        });
 
         const submitBtn = wrapper.findAll('button').find((b) => b.text().includes('Confirm and Submit'));
         await submitBtn.trigger('click');
         await vi.waitFor(async () => {
-            expect(await db.applications.count()).toBe(1);
+            const apps = await db.applications.toArray();
+            expect(apps).toHaveLength(1);
+            expect(apps[0].status).toBe('Applied');
         });
     });
 

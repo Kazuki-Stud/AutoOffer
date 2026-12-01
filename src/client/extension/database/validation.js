@@ -11,7 +11,7 @@ export const ENUMS = {
   sync_level:        ['none', 'url_only', 'full'],
   vacancy_source:    ['auto', 'manual'],
   vacancy_status:    ['new', 'complete', 'error'],
-  application_status:['Applied', 'Screening', 'Interview', 'Offered', 'Rejected'],
+  application_status:['Draft', 'Applied', 'Screening', 'Interview', 'Offered', 'Rejected'],
   submission_mode:   ['manual', 'semi_automated'],
 };
 

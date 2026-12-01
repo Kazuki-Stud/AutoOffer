@@ -50,7 +50,7 @@
                         </div>
                     </div>
                     <div class="apply-vacancy-actions">
-                        <span class="ao-pill" :data-status="existingApp ? 'complete' : 'basic'">
+                        <span class="ao-pill" :data-status="existingApp && existingApp.status !== 'Draft' ? 'complete' : 'basic'">
                             {{ existingApp ? existingApp.status : 'Not Applied' }}
                         </span>
                         <a
@@ -412,9 +412,9 @@ import {
     getCoverLetterForVacancy,
     getMatchResult,
     newId,
+    nowIso,
     saveCoverLetter,
     saveMatchResult,
-    setApplicationStatus,
 } from '../../../extension/database/repository.js';
 import { callExtension } from '../services/bridge.js';
 import { logger } from '../services/logger.js';
@@ -702,6 +702,7 @@ async function saveUploadedResume(mode) {
         selectedResumeId.value = store.activeResumeId || '';
         resumeUploadForm.visible = false;
         resumeUploadForm.fileDataB64 = '';
+        await ensureDraftApplication({ resume_id: selectedResumeId.value || null });
         store.notify(
             mode === 'attach'
                 ? `Attached "${resumeUploadForm.fileName}" to resume variant.`
@@ -789,7 +790,10 @@ async function runMatcher() {
         }
         matchResult.value = res;
         matcherStatus.value = `Match evaluated: ${res.score}%.`;
-        await store.refreshDisplay();
+        await ensureDraftApplication({
+            resume_id: resume.id,
+            match_score: res.score != null ? Math.round(Number(res.score)) : null,
+        });
     } catch (err) {
         matcherStatus.value = formatAiError('Matcher', err);
         store.notify(matcherStatus.value, 'error', 6000);
@@ -885,6 +889,10 @@ async function generateLetter() {
         coverLetterId.value = draft.id;
         lastLoadedText.value = draft.plain_text || '';
         letterText.value = lastLoadedText.value;
+        await ensureDraftApplication({
+            resume_id: resume.id,
+            cover_letter_id: draft.id,
+        });
         letterStatus.value = 'Cover letter generated.';
     } catch (err) {
         letterStatus.value = formatAiError('Cover letter generation', err);
@@ -894,7 +902,55 @@ async function generateLetter() {
     }
 }
 
-async function saveLetterDraft(requireNonEmpty = false, forceSave = false) {
+async function ensureDraftApplication({ resume_id = undefined, cover_letter_id = undefined, match_score = undefined } = {}) {
+    const vac = activeVacancy.value;
+    if (!vac) return;
+    const profId =
+        activeProfileObj.value?.profile_id ||
+        selectedProfileId.value ||
+        store.activeProfileId ||
+        (await ensureDefaultProfile()).id;
+
+    const nextResumeId = resume_id !== undefined ? resume_id : (selectedResumeId.value || null);
+    const nextCoverId = cover_letter_id !== undefined ? cover_letter_id : (coverLetterId.value || null);
+    const rawScore = match_score !== undefined ? match_score : matchResult.value?.score;
+    const cleanScore = rawScore != null ? Math.round(Number(rawScore)) : null;
+
+    if (store.isExtensionConnected) {
+        const saved = await callExtension('create_application', {
+            profile_id: profId,
+            vacancy_id: vac.id,
+            resume_id: nextResumeId,
+            cover_letter_id: nextCoverId,
+            match_score: cleanScore,
+            status: 'Draft',
+        });
+        await db.applications.put(saved);
+    } else {
+        const existing = await db.applications.where('[profile_id+vacancy_id]').equals([profId, vac.id]).first();
+        if (existing) {
+            await db.applications.update(existing.id, {
+                resume_id: nextResumeId ?? existing.resume_id ?? null,
+                cover_letter_id: nextCoverId ?? existing.cover_letter_id ?? null,
+                match_score: cleanScore ?? existing.match_score ?? null,
+                status: 'Draft',
+                status_changed_at: nowIso(),
+            });
+        } else {
+            await createApplication({
+                profile_id: profId,
+                vacancy_id: vac.id,
+                resume_id: nextResumeId,
+                cover_letter_id: nextCoverId,
+                match_score: cleanScore,
+                status: 'Draft',
+            });
+        }
+    }
+    await store.refreshDisplay();
+}
+
+async function saveLetterDraft(requireNonEmpty = false, forceSave = false, markDraft = true) {
     const vac = activeVacancy.value;
     if (!vac) return coverLetterId.value;
     const resume = activeResume.value;
@@ -955,7 +1011,10 @@ async function saveLetterDraft(requireNonEmpty = false, forceSave = false) {
         if (!typed && saved.plain_text) letterText.value = saved.plain_text;
         coverLetterFileName.value = saved.file_name || '';
         coverLetterPendingFile.value = null;
-        if (requireNonEmpty) letterStatus.value = 'Cover letter draft saved.';
+        if (markDraft) {
+            await ensureDraftApplication({ cover_letter_id: saved.id });
+        }
+        if (requireNonEmpty) letterStatus.value = 'Cover letter draft saved (Application marked as Draft).';
         return saved.id;
     } finally {
         savingLetter.value = false;
@@ -1023,7 +1082,7 @@ async function confirmAndSubmit() {
             selectedProfileId.value ||
             store.activeProfileId ||
             (await ensureDefaultProfile()).id;
-        const cId = await saveLetterDraft(false).catch((err) => {
+        const cId = await saveLetterDraft(false, false, false).catch((err) => {
             logger.warn('ReviewApplyPage.confirmAndSubmit', 'Could not persist cover letter draft', err);
             return coverLetterId.value;
         });
@@ -1041,7 +1100,13 @@ async function confirmAndSubmit() {
         } else {
             const existing = await db.applications.where('[profile_id+vacancy_id]').equals([profId, vac.id]).first();
             if (existing) {
-                await setApplicationStatus(existing.id, 'Applied');
+                await db.applications.update(existing.id, {
+                    resume_id: selectedResumeId.value || existing.resume_id || null,
+                    cover_letter_id: cId || existing.cover_letter_id || null,
+                    match_score: score ?? existing.match_score ?? null,
+                    status: 'Applied',
+                    status_changed_at: nowIso(),
+                });
             } else {
                 await createApplication({
                     profile_id: profId,
@@ -1049,6 +1114,7 @@ async function confirmAndSubmit() {
                     resume_id: selectedResumeId.value || null,
                     cover_letter_id: cId || null,
                     match_score: score,
+                    status: 'Applied',
                 });
             }
         }

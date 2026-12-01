@@ -1,5 +1,5 @@
 /**
- * @typedef {'Applied' | 'Screening' | 'Interview' | 'Offered' | 'Rejected'} ApplicationStatus
+ * @typedef {'Draft' | 'Applied' | 'Screening' | 'Interview' | 'Offered' | 'Rejected'} ApplicationStatus
  */
 
 /**
