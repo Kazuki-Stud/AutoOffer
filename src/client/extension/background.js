@@ -84,6 +84,22 @@ function taskForElementType(elementTypeId) {
 let activeAutomationSession = null;
 const pendingAutofillContexts = new Map();
 const activeAutoApplyQueues = new Map();
+let backgroundActivity = {
+    state: 'idle',
+    label: 'Idle',
+    detail: '',
+    updatedAt: null,
+};
+
+function setBackgroundActivity(state, label, detail = '') {
+    backgroundActivity = {
+        state: state || 'idle',
+        label: label || 'Idle',
+        detail: detail || '',
+        updatedAt: nowIso(),
+    };
+    chrome.runtime.sendMessage({ action: 'background_status_changed', activity: backgroundActivity }).catch(() => {});
+}
 
 async function bootstrap() {
     await seedDatabase();
@@ -487,12 +503,14 @@ async function runAutomationPipeline(config) {
     const collectedVacancyIds = [];
 
     try {
+        setBackgroundActivity('running', 'Collecting', jobTitle || 'Searching job boards');
         tab = await chrome.tabs.create({ url: 'about:blank', active: false });
         tabId = tab.id;
 
         for (const targetUrl of websites) {
             if (!activeAutomationSession || activeAutomationSession.abort) break;
             const hostname = new URL(targetUrl).hostname;
+            setBackgroundActivity('running', 'Collecting', hostname);
             const platform = await findPlatformByHostname(hostname);
 
             if (!platform || platform.permission_status !== 'granted') {
@@ -617,6 +635,9 @@ async function runAutomationPipeline(config) {
     } finally {
         if (tabId) chrome.tabs.remove(tabId).catch(() => {});
         activeAutomationSession = null;
+        if (activeAutoApplyQueues.size === 0) {
+            setBackgroundActivity('idle', 'Idle', '');
+        }
     }
 }
 
@@ -1100,9 +1121,10 @@ async function updateAutoApplyItem(jobId, vacancyId, patch) {
     return updated;
 }
 
-function waitForTabNavigationComplete(tabId, timeoutMs = 12000) {
+function waitForTabNavigationComplete(tabId, timeoutMs = 12000, triggerNavigationFn = null) {
     return new Promise((resolve, reject) => {
         let settled = false;
+        let sawLoadingOrNav = false;
         const timer = setTimeout(() => {
             cleanup();
             reject(new Error(`Page navigation timed out after ${timeoutMs}ms.`));
@@ -1122,27 +1144,42 @@ function waitForTabNavigationComplete(tabId, timeoutMs = 12000) {
         }
 
         function onUpdated(id, info) {
-            if (id === tabId && info.status === 'complete') finish();
+            if (id !== tabId) return;
+            if (info.status === 'loading') sawLoadingOrNav = true;
+            if (info.status === 'complete' && sawLoadingOrNav) finish();
         }
 
         function onNav(details) {
-            if (details.tabId === tabId && details.frameId === 0) finish();
+            if (details.tabId === tabId && details.frameId === 0) {
+                sawLoadingOrNav = true;
+                finish();
+            }
         }
 
         chrome.tabs.onUpdated.addListener(onUpdated);
         chrome.webNavigation.onCompleted.addListener(onNav);
 
-        chrome.tabs.get(tabId, (tab) => {
-            if (chrome.runtime.lastError) {
-                settled = true;
-                cleanup();
-                reject(new Error(chrome.runtime.lastError.message));
-                return;
-            }
-            if (tab && tab.status === 'complete' && tab.url && tab.url !== 'about:blank') {
-                finish();
-            }
-        });
+        Promise.resolve(triggerNavigationFn ? triggerNavigationFn() : null)
+            .then(() => {
+                chrome.tabs.get(tabId, (tab) => {
+                    if (chrome.runtime.lastError) {
+                        settled = true;
+                        cleanup();
+                        reject(new Error(chrome.runtime.lastError.message));
+                        return;
+                    }
+                    if (!triggerNavigationFn && tab && tab.status === 'complete' && tab.url && tab.url !== 'about:blank') {
+                        finish();
+                    }
+                });
+            })
+            .catch((err) => {
+                if (!settled) {
+                    settled = true;
+                    cleanup();
+                    reject(err);
+                }
+            });
     });
 }
 
@@ -1157,11 +1194,12 @@ async function ensureDedicatedAutoApplyTab(job, targetUrl, { active = true, time
     }
 
     if (tab?.id) {
-        await chrome.tabs.update(tab.id, { url: targetUrl, active });
-        if (active && tab.windowId != null && chrome.windows?.update) {
-            await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
-        }
-        await waitForTabNavigationComplete(tab.id, timeoutMs);
+        await waitForTabNavigationComplete(tab.id, timeoutMs, async () => {
+            await chrome.tabs.update(tab.id, { url: targetUrl, active });
+            if (active && tab.windowId != null && chrome.windows?.update) {
+                await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+            }
+        });
         return tab.id;
     }
 
@@ -1204,6 +1242,7 @@ async function runAutoApplyQueue(jobId) {
     const startTs = job.started_at || nowIso();
     await db.autoapply_jobs.update(jobId, { status: 'running', started_at: startTs, updated_at: nowIso() });
     job = await db.autoapply_jobs.get(jobId);
+    setBackgroundActivity('running', 'AutoApply', `${job.title || 'Starting'} (0/${(job.items || []).length})`);
     await broadcastAutoApplyState(job);
 
     try {
@@ -1224,6 +1263,7 @@ async function runAutoApplyQueue(jobId) {
             let currentStep = 'preflight';
             const setStep = (step, extra = {}) => {
                 currentStep = step;
+                setBackgroundActivity('running', `AutoApply ${idx + 1}/${totalItems}`, step);
                 return updateAutoApplyItem(jobId, vacancyId, { status: 'running', current_step: step, ...extra });
             };
 
@@ -1437,6 +1477,7 @@ async function runAutoApplyQueue(jobId) {
                 }
 
                 if (job.submission_mode === 'step_through') {
+                    setBackgroundActivity('review', `Awaiting Review (${idx + 1}/${totalItems})`, vacancy.full_position_name || 'Confirm in tab');
                     await updateAutoApplyItem(jobId, vacancyId, {
                         status: 'awaiting_review',
                         current_step: 'submit',
@@ -1559,8 +1600,17 @@ async function runAutoApplyQueue(jobId) {
         await db.autoapply_jobs.update(jobId, { status: 'failed', updated_at: nowIso() }).catch(() => {});
         await broadcastAutoApplyState(await db.autoapply_jobs.get(jobId));
         console.error('[AutoApply] Queue error:', err);
+        setBackgroundActivity('error', 'AutoApply Error', err?.message || 'Queue failed');
     } finally {
         activeAutoApplyQueues.delete(jobId);
+        const finalCheck = await db.autoapply_jobs.get(jobId).catch(() => null);
+        if (!activeAutomationSession && activeAutoApplyQueues.size === 0) {
+            if (finalCheck?.status === 'paused') {
+                setBackgroundActivity('paused', 'Paused', finalCheck.title || '');
+            } else if (finalCheck?.status !== 'failed') {
+                setBackgroundActivity('idle', 'Idle', '');
+            }
+        }
     }
 }
 
@@ -1699,15 +1749,40 @@ async function prepareApplicationAutofill(req) {
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         if (request.action === 'get_background_status') {
-        Promise.all([calculateStorageWeight(), getSetting('private_use_only')])
-            .then(([w, priv]) => sendResponse({
-                success: true,
-                isRunning: Boolean(activeAutomationSession),
-                activeJobTitle: activeAutomationSession?.config?.jobTitle || null,
-                storageWeight: w.formatted,
-                storageBytes: w.bytes,
-                privateUseOnly: Boolean(priv),
-            })).catch((err) => sendResponse({ success: false, error: err.message }));
+        Promise.all([calculateStorageWeight(), getSetting('private_use_only'), db.autoapply_jobs.toArray()])
+            .then(([w, priv, aaJobs]) => {
+                const runningAa = aaJobs.find((j) => j.status === 'running');
+                const pausedAa = aaJobs.find((j) => j.status === 'paused');
+                const scheduledAa = aaJobs.filter((j) => j.status === 'scheduled');
+                const awaitingReview = aaJobs.some((j) => (j.items || []).some((it) => it.status === 'awaiting_review'));
+
+                let activity = { ...backgroundActivity };
+                if (activity.state === 'idle') {
+                    if (activeAutomationSession) {
+                        activity = { state: 'running', label: 'Collecting', detail: activeAutomationSession?.config?.jobTitle || '', updatedAt: nowIso() };
+                    } else if (runningAa && awaitingReview) {
+                        activity = { state: 'review', label: 'Awaiting Review', detail: runningAa.title || '', updatedAt: nowIso() };
+                    } else if (runningAa) {
+                        activity = { state: 'running', label: 'AutoApply', detail: runningAa.title || '', updatedAt: nowIso() };
+                    } else if (pausedAa) {
+                        activity = { state: 'paused', label: 'Paused', detail: pausedAa.title || '', updatedAt: nowIso() };
+                    } else if (scheduledAa.length > 0) {
+                        activity = { state: 'idle', label: `${scheduledAa.length} Scheduled`, detail: '', updatedAt: nowIso() };
+                    }
+                }
+
+                sendResponse({
+                    success: true,
+                    isRunning: Boolean(activeAutomationSession || runningAa),
+                    activeJobTitle: activeAutomationSession?.config?.jobTitle || runningAa?.title || null,
+                    activity,
+                    autoapplyCount: aaJobs.length,
+                    scheduledAutoApplyCount: scheduledAa.length,
+                    storageWeight: w.formatted,
+                    storageBytes: w.bytes,
+                    privateUseOnly: Boolean(priv),
+                });
+            }).catch((err) => sendResponse({ success: false, error: err.message }));
         return true;
     }
 
@@ -1832,6 +1907,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
     if (request.action === 'stop_automation_workflow') {
         if (activeAutomationSession) { activeAutomationSession.abort = true; activeAutomationSession = null; }
+        if (activeAutoApplyQueues.size === 0) setBackgroundActivity('idle', 'Idle', '');
         sendResponse({ success: true });
         return true;
     }
@@ -1917,7 +1993,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
     if (request.action === 'get_autoapply_jobs') {
         db.autoapply_jobs.toArray()
-            .then((jobs) => sendResponse({ success: true, jobs }))
+            .then((jobs) => {
+                jobs.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+                sendResponse({ success: true, jobs });
+            })
             .catch((err) => sendResponse({ success: false, error: err.message }));
         return true;
     }
@@ -1934,16 +2013,23 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 }
             }
             await db.autoapply_jobs.update(request.jobId, { status: 'paused', updated_at: nowIso() });
-            await broadcastAutoApplyState(await db.autoapply_jobs.get(request.jobId));
-            sendResponse({ success: true });
+            const updated = await db.autoapply_jobs.get(request.jobId);
+            setBackgroundActivity('paused', 'Paused', updated?.title || '');
+            await broadcastAutoApplyState(updated);
+            sendResponse({ success: true, job: updated });
         })().catch((err) => sendResponse({ success: false, error: err.message }));
         return true;
     }
 
-    if (request.action === 'resume_autoapply_job') {
-        runAutoApplyQueue(request.jobId)
-            .then(() => sendResponse({ success: true }))
-            .catch((err) => sendResponse({ success: false, error: err.message }));
+    if (request.action === 'start_autoapply_job' || request.action === 'resume_autoapply_job') {
+        (async () => {
+            const job = await db.autoapply_jobs.get(request.jobId);
+            if (!job) throw new Error('AutoApply job not found.');
+            if (chrome.alarms) await chrome.alarms.clear(`autoapply_${job.id}`).catch(() => {});
+            const runPromise = runAutoApplyQueue(job.id).catch(console.error);
+            await Promise.race([runPromise, sleep(150)]);
+            sendResponse({ success: true, job: await db.autoapply_jobs.get(job.id) });
+        })().catch((err) => sendResponse({ success: false, error: err.message }));
         return true;
     }
 
@@ -1960,8 +2046,41 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             }
             if (chrome.alarms) await chrome.alarms.clear(`autoapply_${request.jobId}`).catch(() => {});
             await db.autoapply_jobs.update(request.jobId, { status: 'cancelled', completed_at: nowIso(), updated_at: nowIso() });
-            await broadcastAutoApplyState(await db.autoapply_jobs.get(request.jobId));
+            const updated = await db.autoapply_jobs.get(request.jobId);
+            setBackgroundActivity('idle', 'Idle', '');
+            await broadcastAutoApplyState(updated);
+            sendResponse({ success: true, job: updated });
+        })().catch((err) => sendResponse({ success: false, error: err.message }));
+        return true;
+    }
+
+    if (request.action === 'delete_autoapply_job') {
+        (async () => {
+            const ctrl = activeAutoApplyQueues.get(request.jobId);
+            if (ctrl) {
+                ctrl.cancelled = true;
+                if (ctrl.waitingResolve) {
+                    const r = ctrl.waitingResolve;
+                    ctrl.waitingResolve = null;
+                    r('cancel');
+                }
+            }
+            if (chrome.alarms) await chrome.alarms.clear(`autoapply_${request.jobId}`).catch(() => {});
+            await db.autoapply_jobs.delete(request.jobId);
+            await notifyPwaTabsDataUpdated({ reason: 'autoapply_updated' });
             sendResponse({ success: true });
+        })().catch((err) => sendResponse({ success: false, error: err.message }));
+        return true;
+    }
+
+    if (request.action === 'focus_autoapply_tab') {
+        (async () => {
+            const job = await db.autoapply_jobs.get(request.jobId);
+            if (!job?.dedicated_tab_id) return sendResponse({ success: false, error: 'No active AutoApply tab yet.' });
+            const tab = await chrome.tabs.get(job.dedicated_tab_id).catch(() => null);
+            if (!tab) return sendResponse({ success: false, error: 'AutoApply tab was closed.' });
+            await focusTabAndWindow(tab);
+            sendResponse({ success: true, tabId: tab.id });
         })().catch((err) => sendResponse({ success: false, error: err.message }));
         return true;
     }
@@ -2302,7 +2421,8 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
         (async () => {
             const saved = await saveAutoApplyJobRecord(request.job || {});
             if (saved.execution_mode === 'immediate' && request.startImmediately !== false) {
-                runAutoApplyQueue(saved.id).catch(console.error);
+                const runPromise = runAutoApplyQueue(saved.id).catch(console.error);
+                await Promise.race([runPromise, sleep(150)]);
             }
             sendResponse({ status: 'success', data: await db.autoapply_jobs.get(saved.id) });
         })().catch((err) => sendResponse({ status: 'error', message: err.message }));
@@ -2314,8 +2434,21 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
             const job = await db.autoapply_jobs.get(request.jobId);
             if (!job) throw new Error('AutoApply job not found.');
             if (chrome.alarms) await chrome.alarms.clear(`autoapply_${job.id}`).catch(() => {});
-            runAutoApplyQueue(job.id).catch(console.error);
+            const runPromise = runAutoApplyQueue(job.id).catch(console.error);
+            await Promise.race([runPromise, sleep(150)]);
             sendResponse({ status: 'success', data: await db.autoapply_jobs.get(job.id) });
+        })().catch((err) => sendResponse({ status: 'error', message: err.message }));
+        return true;
+    }
+
+    if (request.action === 'focus_autoapply_tab') {
+        (async () => {
+            const job = await db.autoapply_jobs.get(request.jobId);
+            if (!job?.dedicated_tab_id) return sendResponse({ status: 'success', data: { focused: false } });
+            const tab = await chrome.tabs.get(job.dedicated_tab_id).catch(() => null);
+            if (!tab) return sendResponse({ status: 'success', data: { focused: false } });
+            await focusTabAndWindow(tab);
+            sendResponse({ status: 'success', data: { focused: true, tabId: tab.id } });
         })().catch((err) => sendResponse({ status: 'error', message: err.message }));
         return true;
     }

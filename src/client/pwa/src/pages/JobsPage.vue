@@ -98,7 +98,12 @@
         <div class="pwa-card">
             <div class="card-header-bar">
                 <h2>AutoApply Queue &amp; Scheduled Batches</h2>
-                <span class="tag-status">{{ store.autoapplyJobs.length }} batch{{ store.autoapplyJobs.length === 1 ? '' : 'es' }}</span>
+                <div class="header-actions">
+                    <span class="tag-status">{{ store.autoapplyJobs.length }} batch{{ store.autoapplyJobs.length === 1 ? '' : 'es' }}</span>
+                    <button type="button" class="secondary-btn btn-xs" @click="store.loadAutoApplyJobs()">
+                        Refresh Queue
+                    </button>
+                </div>
             </div>
             <div v-if="!store.autoapplyJobs.length" class="status-msg">
                 No AutoApply batches yet. Select multiple vacancies on the Vacancies page and click AutoApply.
@@ -167,6 +172,14 @@
                                     </span>
                                 </div>
                                 <div class="job-row-actions">
+                                    <button
+                                        v-if="it.status === 'awaiting_review' && batch.dedicated_tab_id"
+                                        type="button"
+                                        class="primary-btn btn-xs"
+                                        @click="focusAutoApplyTab(batch.id)"
+                                    >
+                                        Focus Tab
+                                    </button>
                                     <a
                                         v-if="vacancyUrl(it.vacancy_id)"
                                         :href="vacancyUrl(it.vacancy_id)"
@@ -196,7 +209,7 @@
                             </div>
 
                             <div class="job-row-meta">
-                                Step: {{ it.failed_step || it.current_step || 'queued' }}
+                                Step: {{ formatStepLabel(it) }}
                                 <span v-if="it.error"> · {{ it.error }}</span>
                             </div>
 
@@ -254,8 +267,9 @@
 </template>
 
 <script setup>
-import { reactive, ref, watchEffect } from 'vue';
+import { onMounted, onUnmounted, reactive, ref, watchEffect } from 'vue';
 import { newId, nowIso } from '../../../extension/database/repository.js';
+import { callExtension } from '../services/bridge.js';
 import { formatDateTime, isSafeHttpUrl } from '../utils/helpers.js';
 import { logger } from '../services/logger.js';
 import { useAppStore } from '../stores/appStore.js';
@@ -399,12 +413,70 @@ function toggleBatchExpand(id) {
     expandedBatches.value = next;
 }
 
+let queuePollTimer = null;
+
+watchEffect(() => {
+    for (const b of store.autoapplyJobs) {
+        if (b.status === 'running' || b.status === 'paused') {
+            if (!expandedBatches.value.has(b.id)) {
+                const next = new Set(expandedBatches.value);
+                next.add(b.id);
+                expandedBatches.value = next;
+            }
+        }
+    }
+});
+
+onMounted(() => {
+    store.loadAutoApplyJobs();
+    queuePollTimer = setInterval(() => {
+        if (store.isExtensionConnected && store.autoapplyJobs.some((j) => j.status === 'running')) {
+            store.loadAutoApplyJobs();
+        }
+    }, 1500);
+});
+
+onUnmounted(() => {
+    if (queuePollTimer) clearInterval(queuePollTimer);
+});
+
+function formatStepLabel(it) {
+    if (it.status === 'awaiting_review') {
+        return 'Waiting for your Confirm & Submit (or Skip) in the opened AutoApply tab';
+    }
+    const labels = {
+        preflight: 'Preflight checks',
+        matcher: 'Evaluating AI match',
+        cover_letter: 'Preparing cover letter',
+        navigation: 'Navigating dedicated tab to posting',
+        form_wait: 'Waiting for application form DOM',
+        captcha: 'Checking for Captcha',
+        autofill: 'Filling application fields',
+        verify_fill: 'Verifying filled values in DOM',
+        required_check: 'Checking required & unknown fields',
+        submit: 'Submitting form',
+        record_app: 'Recording application',
+    };
+    const key = it.failed_step || it.current_step;
+    return key ? (labels[key] || key) : 'Queued';
+}
+
+async function focusAutoApplyTab(jobId) {
+    try {
+        await callExtension('focus_autoapply_tab', { jobId });
+    } catch (err) {
+        store.notify(err.message, 'warning');
+    }
+}
+
 function batchSummary(batch) {
     const items = batch.items || [];
     const applied = items.filter((i) => i.status === 'applied').length;
+    const review = items.filter((i) => i.status === 'awaiting_review').length;
     const attn = items.filter((i) => i.status === 'needs_attention').length;
     const skipped = items.filter((i) => i.status === 'skipped').length;
-    return `${applied}/${items.length} applied · ${attn} needs attention · ${skipped} skipped · ${batch.submission_mode}`;
+    const reviewPart = review ? ` · ${review} awaiting review` : '';
+    return `${applied}/${items.length} applied${reviewPart} · ${attn} needs attention · ${skipped} skipped · ${batch.submission_mode}`;
 }
 
 function formatAttentionReason(reason) {

@@ -299,7 +299,6 @@ export const useAppStore = defineStore('app', {
                 await mirrorVacanciesToLocalDb(rows || [], { pruneRemoved: false });
                 const status = await detectExtensionStatus();
                 this.isExtensionConnected = status.connected;
-                await Promise.all([this.loadSettings(), this.loadPlatforms(), this.loadProfiles(), this.loadJobs(), this.refreshDisplay()]);
                 await Promise.all([
                     this.loadSettings(),
                     this.loadPlatforms(),

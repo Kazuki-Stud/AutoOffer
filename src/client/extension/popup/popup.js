@@ -86,6 +86,18 @@ async function updateVacancyCount() {
     }
 }
 
+function updateHeaderStatusPill(activity) {
+    const pill = document.getElementById('header-bg-status-pill');
+    const txt = document.getElementById('header-bg-status-text');
+    if (!pill || !txt) return;
+    const state = activity?.state || 'idle';
+    const label = activity?.label || 'Idle';
+    const detail = activity?.detail ? `: ${activity.detail}` : '';
+    pill.className = `header-status-pill header-status-pill--${state}`;
+    txt.textContent = label;
+    pill.title = `${label}${detail}`;
+}
+
 async function updateSystemMetrics() {
     chrome.runtime.sendMessage({ action: 'get_background_status' }, (response) => {
         if (chrome.runtime.lastError || !response?.success) return;
@@ -100,6 +112,9 @@ async function updateSystemMetrics() {
         if (privEl) {
             privEl.textContent = response.privateUseOnly ? 'ON' : 'OFF';
             privEl.classList.toggle('status-value--active', Boolean(response.privateUseOnly));
+        }
+        if (response.activity) {
+            updateHeaderStatusPill(response.activity);
         }
     });
 }
@@ -533,26 +548,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     await updateVacancyCount();
     await updateSystemMetrics();
 
+    setInterval(() => {
+        updateSystemMetrics();
+        refreshAutoApplyQueueCard();
+    }, 1800);
+
     document.getElementById('collect-and-apply-toggle')?.addEventListener('change', (e) => {
         const box = document.getElementById('collect-autoapply-options');
         if (box) box.hidden = !e.target.checked;
     });
 
-    document.getElementById('popup-aa-pause-btn')?.addEventListener('click', () => {
-        const card = document.getElementById('popup-autoapply-queue-card');
-        const jobId = card?.dataset.jobId;
-        const isPaused = card?.dataset.status === 'paused';
-        if (!jobId) return;
-        chrome.runtime.sendMessage(
-            { action: isPaused ? 'resume_autoapply_job' : 'pause_autoapply_job', jobId },
-            () => refreshAutoApplyQueueCard()
-        );
-    });
-
-    document.getElementById('popup-aa-cancel-btn')?.addEventListener('click', () => {
-        const jobId = document.getElementById('popup-autoapply-queue-card')?.dataset.jobId;
-        if (!jobId) return;
-        chrome.runtime.sendMessage({ action: 'cancel_autoapply_job', jobId }, () => refreshAutoApplyQueueCard());
+    document.getElementById('popup-aa-refresh-btn')?.addEventListener('click', async () => {
+        await refreshAutoApplyQueueCard();
+        await updateSystemMetrics();
     });
 
     jobSelect?.addEventListener('change', async () => {
@@ -771,12 +779,17 @@ chrome.runtime.onMessage.addListener((msg) => {
         setAutomationStatus(msg.message);
         updateVacancyCount();
         updateSystemMetrics();
+        refreshAutoApplyQueueCard();
     } else if (msg.action === 'automation_failed') {
         setAutomationStatus('Failed: ' + msg.error, true);
         updateVacancyCount();
         updateSystemMetrics();
+    } else if (msg.action === 'background_status_changed') {
+        updateHeaderStatusPill(msg.activity);
+        updateSystemMetrics();
     } else if (msg.action === 'autoapply_progress') {
-        renderAutoApplyQueueCard(msg.job);
+        refreshAutoApplyQueueCard();
+        updateSystemMetrics();
     } else if (msg.action === 'selector_picker_saved') {
         renderPlatformsRegistryList();
     }
@@ -802,30 +815,140 @@ async function loadPopupResumes(profileId) {
     }
 }
 
-function renderAutoApplyQueueCard(job) {
-    const card = document.getElementById('popup-autoapply-queue-card');
-    const txt = document.getElementById('popup-autoapply-queue-text');
-    const pauseBtn = document.getElementById('popup-aa-pause-btn');
-    if (!card || !txt || !pauseBtn) return;
+function formatPopupAutoApplyMeta(job) {
+    const items = job.items || [];
+    const applied = items.filter((i) => i.status === 'applied').length;
+    const attn = items.filter((i) => i.status === 'needs_attention').length;
+    const review = items.filter((i) => i.status === 'awaiting_review').length;
+    const currentItem = items.find((i) => ['running', 'awaiting_review'].includes(i.status));
+    const parts = [`${applied}/${items.length} applied`];
+    if (review) parts.push(`${review} awaiting review`);
+    if (attn) parts.push(`${attn} attention`);
+    if (currentItem?.current_step) parts.push(`step: ${currentItem.current_step}`);
+    if (job.status === 'scheduled' && job.scheduled_at) {
+        parts.push(`at ${new Date(job.scheduled_at).toLocaleString()}`);
+    }
+    return parts.join(' · ');
+}
 
-    if (!job || !['running', 'paused', 'scheduled'].includes(job.status)) {
-        card.hidden = true;
+function renderAutoApplyQueueList(jobs = []) {
+    const listEl = document.getElementById('popup-autoapply-list');
+    const badgeEl = document.getElementById('popup-aa-count-badge');
+    if (!listEl) return;
+
+    const sorted = [...jobs].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+    if (badgeEl) {
+        badgeEl.textContent = `${sorted.length} batch${sorted.length === 1 ? '' : 'es'}`;
+    }
+
+    listEl.innerHTML = '';
+    if (!sorted.length) {
+        const empty = document.createElement('div');
+        empty.className = 'popup-aa-empty';
+        empty.textContent = 'No AutoApply batches yet. Select vacancies in Dashboard or enable "Collect & AutoApply in one run" above.';
+        listEl.appendChild(empty);
         return;
     }
-    card.hidden = false;
-    card.dataset.jobId = job.id;
-    card.dataset.status = job.status;
-    const items = job.items || [];
-    const done = items.filter((i) => ['applied', 'skipped', 'needs_attention', 'failed'].includes(i.status)).length;
-    const attn = items.filter((i) => i.status === 'needs_attention').length;
-    txt.textContent = `AutoApply (${job.status}): ${done}/${items.length}${attn ? ` · ${attn} attention` : ''}`;
-    pauseBtn.textContent = job.status === 'paused' ? 'Resume' : 'Pause';
+
+    for (const job of sorted.slice(0, 5)) {
+        const card = document.createElement('div');
+        card.className = 'popup-aa-item';
+
+        const head = document.createElement('div');
+        head.className = 'popup-aa-head';
+        const titleSpan = document.createElement('span');
+        titleSpan.className = 'popup-aa-title';
+        titleSpan.textContent = job.title || 'AutoApply Batch';
+
+        const statusBadge = document.createElement('span');
+        statusBadge.className = 'popup-aa-badge';
+        if (job.status === 'running') statusBadge.classList.add('popup-aa-badge--running');
+        if (job.status === 'completed') statusBadge.classList.add('popup-aa-badge--done');
+        statusBadge.textContent = job.status;
+        head.append(titleSpan, statusBadge);
+
+        const meta = document.createElement('div');
+        meta.className = 'popup-aa-meta';
+        meta.textContent = formatPopupAutoApplyMeta(job);
+
+        const actions = document.createElement('div');
+        actions.className = 'popup-aa-actions';
+
+        if (['scheduled', 'paused', 'failed'].includes(job.status)) {
+            const runBtn = document.createElement('button');
+            runBtn.type = 'button';
+            runBtn.className = 'action-btn-sm';
+            runBtn.textContent = job.status === 'paused' ? 'Resume' : 'Run Now';
+            runBtn.addEventListener('click', () => {
+                chrome.runtime.sendMessage({ action: 'start_autoapply_job', jobId: job.id }, () => {
+                    refreshAutoApplyQueueCard();
+                    updateSystemMetrics();
+                });
+            });
+            actions.appendChild(runBtn);
+        }
+
+        if (job.status === 'running') {
+            const pauseBtn = document.createElement('button');
+            pauseBtn.type = 'button';
+            pauseBtn.className = 'action-btn-sm';
+            pauseBtn.textContent = 'Pause';
+            pauseBtn.addEventListener('click', () => {
+                chrome.runtime.sendMessage({ action: 'pause_autoapply_job', jobId: job.id }, () => {
+                    refreshAutoApplyQueueCard();
+                    updateSystemMetrics();
+                });
+            });
+            actions.appendChild(pauseBtn);
+        }
+
+        if (job.dedicated_tab_id && ['running', 'paused'].includes(job.status)) {
+            const focusBtn = document.createElement('button');
+            focusBtn.type = 'button';
+            focusBtn.className = 'action-btn-sm';
+            focusBtn.textContent = 'Focus Tab';
+            focusBtn.addEventListener('click', () => {
+                chrome.runtime.sendMessage({ action: 'focus_autoapply_tab', jobId: job.id }, (res) => {
+                    if (res && !res.success) showInlineFeedback('runner-feedback', res.error || 'Tab not found.', true);
+                });
+            });
+            actions.appendChild(focusBtn);
+        }
+
+        if (['running', 'paused', 'scheduled'].includes(job.status)) {
+            const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.className = 'action-btn-sm';
+            cancelBtn.textContent = 'Cancel';
+            cancelBtn.addEventListener('click', () => {
+                chrome.runtime.sendMessage({ action: 'cancel_autoapply_job', jobId: job.id }, () => {
+                    refreshAutoApplyQueueCard();
+                    updateSystemMetrics();
+                });
+            });
+            actions.appendChild(cancelBtn);
+        }
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'action-btn-sm';
+        delBtn.textContent = 'Delete';
+        delBtn.addEventListener('click', () => {
+            chrome.runtime.sendMessage({ action: 'delete_autoapply_job', jobId: job.id }, () => {
+                refreshAutoApplyQueueCard();
+                updateSystemMetrics();
+            });
+        });
+        actions.appendChild(delBtn);
+
+        card.append(head, meta, actions);
+        listEl.appendChild(card);
+    }
 }
 
 async function refreshAutoApplyQueueCard() {
     const jobs = await db.autoapply_jobs.toArray();
-    const active = jobs.find((j) => j.status === 'running' || j.status === 'paused') || jobs.find((j) => j.status === 'scheduled');
-    renderAutoApplyQueueCard(active || null);
+    renderAutoApplyQueueList(jobs);
 }
 
 db.local_vacancies.hook('deleting', function () {

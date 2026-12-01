@@ -33,7 +33,10 @@ function onBridgeMessage(event) {
     if (reason === 'vacancies_grabbed') store.syncVacanciesQuietly({ respectSetting: true });
     else if (reason === 'vacancies_updated') store.syncVacanciesQuietly({ respectSetting: false });
     else if (reason === 'vacancies_cleared') store.syncVacanciesQuietly({ respectSetting: false, pruneRemoved: true });
-    else store.refreshDisplay();
+    else if (reason === 'autoapply_updated') {
+        store.loadAutoApplyJobs();
+        store.refreshDisplay();
+    } else store.refreshDisplay();
 }
 
 onMounted(() => {
