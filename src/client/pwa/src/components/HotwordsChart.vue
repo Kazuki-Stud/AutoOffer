@@ -132,7 +132,7 @@ async function loadHotwords() {
             ? `Showing top ${Math.min(rows.value.length, 15)} skills${roleName ? ` for ${roleName}` : ''}:`
             : 'No aggregated skill hotwords available for this role yet.';
 } catch (err) {
-    statusText.value = `Failed loading analytics from ${base}: ${err.message} Check Server API Base URL in Settings & Sync.`;
+    statusText.value = `Failed loading analytics from ${base}: ${err.message} Check Server API Base URL in Settings.`;
     store.notify(statusText.value, 'error', 6000);
 } finally {
         loading.value = false;
@@ -149,6 +149,8 @@ populatePositions({ allowNetwork: false }).catch(() => {});
 );
 
 onMounted(() => {
+if (!store.loading) {
 populatePositions({ allowNetwork: false }).catch((err) => logger.warn('HotwordsChart.onMounted', 'Failed loading positions', err));
+}
 });
 </script>

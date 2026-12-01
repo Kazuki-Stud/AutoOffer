@@ -53,7 +53,7 @@ for (const vp of VIEWPORTS) {
             ['Applications', /#\/applications/],
             ['Jobs & Automation', /#\/jobs/],
             ['Profile & Resumes', /#\/profile/],
-            ['Settings & Sync', /#\/settings/],
+            ['Settings', /#\/settings/],
         ]) {
             await page.getByRole('link', { name: label, exact: true }).click();
             await expect(page).toHaveURL(urlRe);
@@ -102,7 +102,7 @@ test('toggles theme, scales text, and validates Profile form', async ({ page }) 
     );
     expect(listOverflow).toBe(false);
 
-    await page.getByRole('link', { name: 'Settings & Sync', exact: true }).click();
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await page.locator('#display-scale').selectOption('120');
     const rootFontSize = await page.evaluate(() => document.documentElement.style.fontSize);
     expect(rootFontSize).toBe('120%');
@@ -173,7 +173,7 @@ for (const vp of MODAL_VIEWPORTS) {
             await page.getByRole('button', { name: 'Save Resume Variant' }).click();
             await expect(page.locator('.resume-variant-card').first()).toContainText('Backend Resume');
 
-            await page.getByRole('link', { name: 'Settings & Sync', exact: true }).click();
+            await page.getByRole('link', { name: 'Settings', exact: true }).click();
             await page.locator('#ai-key').fill('sk-test-e2e-key');
             await page.getByRole('button', { name: 'Save AI Configuration' }).click();
             await expect(page.locator('.ai-config-row').first()).toContainText('gpt-4o-mini');
@@ -223,45 +223,36 @@ for (const vp of MODAL_VIEWPORTS) {
             await page.getByRole('link', { name: 'Vacancies', exact: true }).click();
             await expect(page.locator('.vacancy-item').first()).toBeVisible();
 
-            // 1. VacancyModal open, layout check, close button, and reopen
-            await page.locator('.vacancy-title-btn').first().click();
-            const vacancyCard = page.locator('.ao-modal-card').first();
-            await assertModalFitsViewport(
-                page,
-                vacancyCard,
-                vacancyCard.locator('.ao-modal-close'),
-                vp,
-            `VacancyModal (${vp.name})`
-        );
-        await vacancyCard.locator('.ao-modal-close').click();
-        await expect(page.locator('.ao-overlay-modal')).toHaveCount(0);
-
+        // 1. VacancyDetailPage navigation & layout check (no horizontal overflow)
         await page.locator('.vacancy-title-btn').first().click();
-        await vacancyCard.locator('.ao-modal-footer-actions').getByRole('button', { name: 'Review & Apply' }).click();
+        await expect(page).toHaveURL(/#\/vacancies\//);
+        await expect(page.locator('.vacancy-detail-title')).toBeVisible();
+        const detailOverflow = await page.evaluate(
+            () => document.documentElement.scrollWidth > window.innerWidth
+        );
+        expect(detailOverflow, `VacancyDetailPage caused horizontal overflow on ${vp.name}`).toBe(false);
 
-        // 2. ReviewApplyModal open and layout check
-        const reviewCard = page.locator('.ai-modal-card');
-        await assertModalFitsViewport(
-            page,
-            reviewCard,
-            reviewCard.locator('.ao-modal-close'),
-            vp,
-        `ReviewApplyModal (${vp.name})`
-    );
+        await page.locator('.vacancy-detail-actions').getByRole('link', { name: 'Review & Apply' }).click();
+        await expect(page).toHaveURL(/#\/apply\//);
 
-    // 3. AiConsentModal triggered from Evaluate Match, layout check, and Cancel
-    await reviewCard.getByRole('button', { name: 'Evaluate Match' }).click();
-    const consentCard = page.locator('.ao-modal-card').filter({ hasText: 'GDPR AI Data Processing Consent' });
-    const consentCancelBtn = consentCard.getByRole('button', { name: 'Cancel' });
-    await assertModalFitsViewport(page, consentCard, consentCancelBtn, vp, `AiConsentModal (${vp.name})`);
-    await consentCancelBtn.click();
-    await expect(consentCard).toHaveCount(0);
+        // 2. ReviewApplyPage layout check (no horizontal overflow)
+        await expect(page.getByRole('heading', { name: 'Review & Apply Workspace' })).toBeVisible();
+        const applyOverflow = await page.evaluate(
+            () => document.documentElement.scrollWidth > window.innerWidth
+        );
+        expect(applyOverflow, `ReviewApplyPage caused horizontal overflow on ${vp.name}`).toBe(false);
 
-    const toastClose = page.locator('.ao-toast-close').first();
-    if (await toastClose.isVisible().catch(() => false)) {
-        await toastClose.click();
-    }
-    await reviewCard.locator('.ao-modal-close').click();
-    await expect(page.locator('.ao-overlay-modal')).toHaveCount(0);
+        // 3. AiConsentModal triggered from Run Matcher, layout check, and Cancel
+        await page.getByRole('button', { name: 'Run Matcher' }).click();
+        const consentCard = page.locator('.ao-modal-card').filter({ hasText: 'GDPR AI Data Processing Consent' });
+        const consentCancelBtn = consentCard.getByRole('button', { name: 'Cancel' });
+        await assertModalFitsViewport(page, consentCard, consentCancelBtn, vp, `AiConsentModal (${vp.name})`);
+        await consentCancelBtn.click();
+        await expect(consentCard).toHaveCount(0);
+
+        const toastClose = page.locator('.ao-toast-close').first();
+        if (await toastClose.isVisible().catch(() => false)) {
+            await toastClose.click();
+        }
 });
 }

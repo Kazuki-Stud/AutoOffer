@@ -138,6 +138,11 @@ export class LocalJobDatabase extends Dexie {
 
         this.version(7).stores({ local_vacancy_skills: null, resume_skills: null, cover_letter_skills: null });
 
+        this.version(8).stores({
+            autoapply_jobs: 'id, status, execution_mode, scheduled_at, profile_id, created_at, updated_at',
+            vacancy_blacklist: 'id, &url, created_at',
+        });
+
         attachValidation(this);
     }
 }

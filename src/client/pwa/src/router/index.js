@@ -9,6 +9,18 @@ export const routes = [
         meta: { label: 'Vacancies' },
     },
     {
+        path: '/vacancies/:vacancyId',
+        name: 'vacancy-detail',
+        component: () => import('../pages/VacancyDetailPage.vue'),
+        meta: { label: 'Vacancy Details' },
+    },
+    {
+        path: '/apply/:vacancyId?',
+        name: 'apply',
+        component: () => import('../pages/ReviewApplyPage.vue'),
+        meta: { label: 'Review & Apply' },
+    },
+    {
         path: '/applications',
         name: 'applications',
         component: () => import('../pages/ApplicationsPage.vue'),
@@ -30,7 +42,7 @@ export const routes = [
         path: '/settings',
         name: 'settings',
         component: () => import('../pages/SettingsPage.vue'),
-        meta: { label: 'Settings & Sync' },
+        meta: { label: 'Settings' },
     },
 ];
 

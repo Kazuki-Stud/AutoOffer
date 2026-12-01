@@ -24,7 +24,7 @@ const extId = getExtensionId();
 if (!extId) {
 return reject(
 new Error(
-'Chrome Extension ID is missing. Copy it from the extension popup and paste it in Settings & Sync.'
+'Chrome Extension ID is missing. Copy it from the extension popup and paste it in Settings.'
 )
 );
 }
@@ -48,8 +48,10 @@ new Error(
                 if (chrome.runtime.lastError) {
                     const raw = chrome.runtime.lastError.message || 'Unknown extension runtime error';
                     const msg = raw.includes('Receiving end does not exist')
-                        ? `Cannot reach extension "${extId}": it may be disabled, uninstalled, or the Extension ID in Settings & Sync is incorrect.`
-                        : `Extension communication failed (${action}): ${raw}`;
+                        ? `Cannot reach extension "${extId}": it may be disabled, uninstalled, or the Extension ID in Settings is incorrect.`
+                        : raw.includes('port closed')
+                            ? `Extension did not handle "${action}". Rebuild src/client/extension and click Reload at chrome://extensions, then retry.`
+                            : `Extension communication failed (${action}): ${raw}`;
                     return reject(new Error(msg));
                 }
                 if (!response) {
@@ -157,6 +159,8 @@ logger.warn('bridge.calculateStorageWeight', 'Extension storage check failed; co
             db.platforms_dict.toArray(),
             db.selectors.toArray(),
             db.automation_jobs.toArray(),
+            db.autoapply_jobs.toArray(),
+            db.vacancy_blacklist.toArray(),
         ]);
         const bytes = new Blob([JSON.stringify(chunks)]).size;
         const formatted = bytes > 1048576
@@ -297,7 +301,7 @@ export async function exportLocalBackup() {
         if (BACKUP_EXCLUDED_TABLES.has(t.name)) continue;
         dump[t.name] = await t.toArray();
     }
-    const blob = new Blob([JSON.stringify({ exportedAt: nowIso(), schemaVersion: 7, tables: dump }, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ exportedAt: nowIso(), schemaVersion: 8, tables: dump }, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `autooffer-backup-${nowIso().slice(0, 10)}.json`;

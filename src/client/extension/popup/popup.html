@@ -9,7 +9,13 @@
 <body>
 <header class="header-container">
     <div class="brand-row">
-        <h1 data-i18n="popupTitle">AutoOffer</h1>
+        <div class="brand-title-group">
+            <h1 data-i18n="popupTitle">AutoOffer</h1>
+            <span id="header-bg-status-pill" class="header-status-pill header-status-pill--idle" role="status" aria-live="polite" title="Background worker status">
+                <span class="status-pill-dot" aria-hidden="true"></span>
+                <span id="header-bg-status-text">Idle</span>
+            </span>
+        </div>
         <div class="header-controls">
             <button id="theme-toggle-btn" type="button" class="theme-toggle-pill" aria-label="Toggle theme" aria-pressed="false" title="Switch theme">
                 <span class="theme-icon sun-icon" aria-hidden="true">
@@ -78,6 +84,50 @@
                 <label for="pagination-limit">Page Limit:</label>
                 <input type="number" id="pagination-limit" min="1" max="50" value="2" />
             </div>
+            <label class="popup-check-row">
+                <input type="checkbox" id="collect-and-apply-toggle" />
+                <span>Collect &amp; AutoApply in one run</span>
+            </label>
+            <div id="collect-autoapply-options" class="popup-autoapply-box" hidden>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label for="popup-aa-resume">Resume Variant:</label>
+                    <select id="popup-aa-resume" class="form-select"></select>
+                </div>
+                <div class="popup-sub-grid">
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label for="popup-aa-scope">Fill Scope:</label>
+                        <select id="popup-aa-scope" class="form-select">
+                            <option value="all_possible">All Fields</option>
+                            <option value="required_only">Required Only</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label for="popup-aa-submit">Submit:</label>
+                        <select id="popup-aa-submit" class="form-select">
+                            <option value="step_through">Step-Through</option>
+                            <option value="auto_when_clean">Auto When Clean</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="popup-sub-grid">
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label for="popup-aa-cover">Cover Letter:</label>
+                        <select id="popup-aa-cover" class="form-select">
+                            <option value="local_template">Local Template</option>
+                            <option value="generate_ai">Generate AI</option>
+                            <option value="none">None</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label for="popup-aa-speed">Speed:</label>
+                        <select id="popup-aa-speed" class="form-select">
+                            <option value="balanced">Balanced</option>
+                            <option value="greedy">Greedy (0ms)</option>
+                            <option value="careful">Careful</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
             <div class="button-group">
                 <button id="start-automation" type="button" class="primary-action-btn">Start Automation</button>
                 <button id="stop-automation" type="button" class="secondary-btn">Stop</button>
@@ -90,6 +140,17 @@
                 </div>
             </div>
             <div id="runner-feedback" class="inline-feedback" role="status" aria-live="polite" style="display: none;"></div>
+        </section>
+
+        <section class="pane-section">
+            <div class="section-title-row">
+                <h2>AutoApply Queue</h2>
+                <div class="section-title-actions">
+                    <span id="popup-aa-count-badge" class="count-tag">0 batches</span>
+                    <button id="popup-aa-refresh-btn" type="button" class="text-toggle-btn">Refresh</button>
+                </div>
+            </div>
+            <div id="popup-autoapply-list" class="popup-aa-list"></div>
         </section>
     </div>
 

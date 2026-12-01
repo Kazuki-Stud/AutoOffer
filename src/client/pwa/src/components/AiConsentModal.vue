@@ -6,7 +6,7 @@
         role="dialog"
         aria-modal="true"
         aria-labelledby="ai-consent-title"
-        @click.self="store.resolveAiConsent(false)"
+        @mousedown.self="store.resolveAiConsent(false)"
     >
         <div ref="modalCard" class="ao-modal-card" tabindex="-1">
             <div class="ao-modal-header">

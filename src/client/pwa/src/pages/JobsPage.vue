@@ -54,6 +54,12 @@
                     <label for="job-limit">Page Limit</label>
                     <input id="job-limit" v-model.number="form.limit" type="number" min="1" max="50" />
                 </div>
+                <div class="form-field full-width">
+                    <label class="inline-check">
+                        <input v-model="form.collect_and_apply" type="checkbox" />
+                        <span>Collect &amp; AutoApply in one run (automatically apply to collected non-blacklisted vacancies)</span>
+                    </label>
+                </div>
             </div>
             <div class="profile-actions-bar">
                 <button type="button" class="primary-btn" :disabled="saving" @click="onSave">
@@ -78,7 +84,7 @@
                     <div>
                         <strong>{{ j.title || 'Untitled Job' }}</strong>
                         <div class="job-row-meta">
-                            Sites: {{ (j.websites || '').split('\n').filter(Boolean).length }} · Roles: {{ j.roles || 'From profile' }} · Pages: {{ j.limit || 2 }}
+                            Sites: {{ (j.websites || '').split('\n').filter(Boolean).length }} · Roles: {{ j.roles || 'From profile' }} · Pages: {{ j.limit || 2 }}{{ j.collect_and_apply ? ' · Collect & AutoApply' : '' }}
                         </div>
                     </div>
                     <div class="job-row-actions">
@@ -88,12 +94,183 @@
                 </div>
             </div>
         </div>
+
+        <div class="pwa-card">
+            <div class="card-header-bar">
+                <h2>AutoApply Queue &amp; Scheduled Batches</h2>
+                <div class="header-actions">
+                    <span class="tag-status">{{ store.autoapplyJobs.length }} batch{{ store.autoapplyJobs.length === 1 ? '' : 'es' }}</span>
+                    <button type="button" class="secondary-btn btn-xs" @click="store.loadAutoApplyJobs()">
+                        Refresh Queue
+                    </button>
+                </div>
+            </div>
+            <div v-if="!store.autoapplyJobs.length" class="status-msg">
+                No AutoApply batches yet. Select multiple vacancies on the Vacancies page and click AutoApply.
+            </div>
+            <div v-else class="jobs-list">
+                <div v-for="batch in store.autoapplyJobs" :key="batch.id" class="aa-batch-card">
+                    <div class="job-row-card" style="border: none; padding: 0; background: transparent;">
+                        <div>
+                            <strong>{{ batch.title }}</strong>
+                            <span class="ao-pill" :data-status="batch.status === 'completed' ? 'complete' : 'basic'" style="margin-left: 8px;">
+                                {{ batch.status }}
+                            </span>
+                            <div class="job-row-meta">
+                                {{ batchSummary(batch) }}
+                                <span v-if="batch.execution_mode === 'scheduled' && batch.scheduled_at">
+                                    · Scheduled: {{ formatDateTime(batch.scheduled_at) }}
+                                </span>
+                            </div>
+                        </div>
+                        <div class="job-row-actions">
+                            <button
+                                v-if="batch.status === 'scheduled' || batch.status === 'paused'"
+                                type="button"
+                                class="primary-btn btn-xs"
+                                @click="store.startAutoApplyJob(batch.id)"
+                            >
+                                {{ batch.status === 'paused' ? 'Resume' : 'Run Now' }}
+                            </button>
+                            <button
+                                v-if="batch.status === 'running'"
+                                type="button"
+                                class="secondary-btn btn-xs"
+                                @click="store.pauseAutoApplyJob(batch.id)"
+                            >
+                                Pause
+                            </button>
+                            <button
+                                v-if="['running', 'paused', 'scheduled'].includes(batch.status)"
+                                type="button"
+                                class="secondary-btn btn-xs"
+                                @click="store.cancelAutoApplyJob(batch.id)"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                class="secondary-btn btn-xs"
+                                @click="toggleBatchExpand(batch.id)"
+                            >
+                                {{ expandedBatches.has(batch.id) ? 'Hide Details' : 'Details' }}
+                            </button>
+                            <button type="button" class="clear-button btn-xs" @click="deleteAutoApplyBatch(batch)">Delete</button>
+                        </div>
+                    </div>
+
+                    <div v-if="expandedBatches.has(batch.id)" class="aa-items-list">
+                        <div v-for="it in batch.items || []" :key="it.vacancy_id" class="aa-item-row">
+                            <div class="aa-item-head">
+                                <div>
+                                    <strong>{{ vacancyTitle(it.vacancy_id) }}</strong>
+                                    <span class="ao-pill" :data-status="it.status === 'applied' ? 'complete' : 'basic'" style="margin-left: 6px;">
+                                        {{ it.status }}
+                                    </span>
+                                    <span v-if="it.attention_reason" class="aa-attention-badge">
+                                        {{ formatAttentionReason(it.attention_reason) }}
+                                    </span>
+                                </div>
+                                <div class="job-row-actions">
+                                    <button
+                                        v-if="it.status === 'awaiting_review' && batch.dedicated_tab_id"
+                                        type="button"
+                                        class="primary-btn btn-xs"
+                                        @click="focusAutoApplyTab(batch.id)"
+                                    >
+                                        Focus Tab
+                                    </button>
+                                    <a
+                                        v-if="vacancyUrl(it.vacancy_id)"
+                                        :href="vacancyUrl(it.vacancy_id)"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="secondary-btn btn-xs ao-nav-link"
+                                    >
+                                        Open Tab
+                                    </a>
+                                    <button
+                                        v-if="['needs_attention', 'failed', 'skipped'].includes(it.status)"
+                                        type="button"
+                                        class="secondary-btn btn-xs"
+                                        @click="store.retryOrSkipAutoApplyItem(batch.id, it.vacancy_id, 'retry', { runImmediately: true })"
+                                    >
+                                        Retry
+                                    </button>
+                                    <button
+                                        v-if="['pending', 'needs_attention', 'awaiting_review'].includes(it.status)"
+                                        type="button"
+                                        class="secondary-btn btn-xs"
+                                        @click="store.retryOrSkipAutoApplyItem(batch.id, it.vacancy_id, 'skip')"
+                                    >
+                                        Skip
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="job-row-meta">
+                                Step: {{ formatStepLabel(it) }}
+                                <span v-if="it.error"> · {{ it.error }}</span>
+                            </div>
+
+                            <div v-if="(it.actually_filled || []).length" class="skill-chips-row">
+                                <span class="status-msg">Verified filled:</span>
+                                <span v-for="f in it.actually_filled" :key="f" class="skill-chip matched">{{ f }}</span>
+                            </div>
+
+                            <div v-if="(it.missing_required || []).length" class="skill-chips-row">
+                                <span class="status-msg">Missing required:</span>
+                                <span v-for="(mf, mIdx) in it.missing_required" :key="mIdx" class="skill-chip missing">
+                                    {{ mf.descriptor || mf }}
+                                </span>
+                            </div>
+
+                            <div v-if="(it.unmapped_fields || []).length" class="aa-unknown-fields-box">
+                                <div class="ai-sub-label">Logged Unknown Fields ({{ it.unmapped_fields.length }}) — Map Selector for Future Runs</div>
+                                <div v-for="(uf, uIdx) in it.unmapped_fields" :key="uIdx" class="aa-unknown-field-row">
+                                    <div class="aa-unknown-field-info">
+                                        <strong>{{ uf.descriptor || uf.name || uf.id || uf.tag }}</strong>
+                                        <span class="job-row-meta">
+                                            &lt;{{ uf.tag }}{{ uf.type ? ` type="${uf.type}"` : '' }}&gt;
+                                            {{ uf.required ? '· Required' : '· Optional' }}
+                                            · Selector: <code>{{ uf.suggestedSelector }}</code>
+                                        </span>
+                                    </div>
+                                    <div class="aa-unknown-map-actions">
+                                        <select
+                                            v-model="selectorMapChoices[`${batch.id}:${it.vacancy_id}:${uIdx}`]"
+                                            class="form-select ao-select-compact"
+                                            aria-label="Target form field mapping"
+                                        >
+                                            <option value="">Map to field...</option>
+                                            <option v-for="opt in FORM_SELECTOR_TARGETS" :key="opt.code" :value="opt.code">
+                                                {{ opt.label }}
+                                            </option>
+                                        </select>
+                                        <button
+                                            type="button"
+                                            class="secondary-btn btn-xs"
+                                            :disabled="!selectorMapChoices[`${batch.id}:${it.vacancy_id}:${uIdx}`]"
+                                            @click="saveLoggedSelectorMapping(batch.id, it.vacancy_id, uIdx, uf.suggestedSelector)"
+                                        >
+                                            Save Selector
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 </template>
 
 <script setup>
-import { reactive, ref, watchEffect } from 'vue';
+import { onMounted, onUnmounted, reactive, ref, watchEffect } from 'vue';
 import { newId, nowIso } from '../../../extension/database/repository.js';
+import { callExtension } from '../services/bridge.js';
+import { formatDateTime, isSafeHttpUrl } from '../utils/helpers.js';
 import { logger } from '../services/logger.js';
 import { useAppStore } from '../stores/appStore.js';
 import { toStringArray } from '../utils/helpers.js';
@@ -103,6 +280,24 @@ const editingJobId = ref(null);
 const selectedUrls = ref(new Set());
 const statusMsg = ref('');
 const saving = ref(false);
+const expandedBatches = ref(new Set());
+const selectorMapChoices = reactive({});
+
+const FORM_SELECTOR_TARGETS = [
+    { code: 'form_first_name', label: 'First Name' },
+    { code: 'form_last_name', label: 'Last Name' },
+    { code: 'form_email', label: 'Email' },
+    { code: 'form_phone', label: 'Phone' },
+    { code: 'form_location', label: 'Location' },
+    { code: 'form_website', label: 'Website' },
+    { code: 'form_github', label: 'GitHub' },
+    { code: 'form_linkedin', label: 'LinkedIn' },
+    { code: 'form_telegram', label: 'Telegram' },
+    { code: 'form_resume_upload', label: 'Resume Upload' },
+    { code: 'form_cover_letter', label: 'Cover Letter' },
+    { code: 'form_submit', label: 'Submit Button' },
+];
+
 const form = reactive({
     title: '',
     profile_id: '',
@@ -111,6 +306,7 @@ const form = reactive({
     keywords: '',
     fields_mode: 'all',
     limit: 2,
+    collect_and_apply: false,
 });
 
 watchEffect(() => {
@@ -137,6 +333,7 @@ function resetForm() {
     form.fields_mode = 'all';
     form.limit = 2;
     selectedUrls.value = new Set();
+    form.collect_and_apply = false;
 }
 
 function editJob(j) {
@@ -149,6 +346,7 @@ function editJob(j) {
     form.fields_mode = j.fields_mode || 'all';
     form.limit = j.limit || 2;
     selectedUrls.value = new Set((j.websites || '').split('\n').map((s) => s.trim()).filter(Boolean));
+    form.collect_and_apply = Boolean(j.collect_and_apply);
 }
 
 async function onSave() {
@@ -181,6 +379,7 @@ async function onSave() {
                 profile_id: form.profile_id,
                 fields_mode: form.fields_mode,
                 limit: form.limit,
+                collect_and_apply: Boolean(form.collect_and_apply),
                 status: 'ready',
                 created_at: nowIso(),
         });
@@ -203,6 +402,124 @@ async function deleteJob(j) {
         store.notify('Automation job deleted.', 'info');
     } catch (err) {
         logger.error('JobsPage.deleteJob', err);
+        store.notify(err.message, 'error');
+    }
+}
+
+function toggleBatchExpand(id) {
+    const next = new Set(expandedBatches.value);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    expandedBatches.value = next;
+}
+
+let queuePollTimer = null;
+
+watchEffect(() => {
+    for (const b of store.autoapplyJobs) {
+        if (b.status === 'running' || b.status === 'paused') {
+            if (!expandedBatches.value.has(b.id)) {
+                const next = new Set(expandedBatches.value);
+                next.add(b.id);
+                expandedBatches.value = next;
+            }
+        }
+    }
+});
+
+onMounted(() => {
+    store.loadAutoApplyJobs();
+    queuePollTimer = setInterval(() => {
+        if (store.isExtensionConnected && store.autoapplyJobs.some((j) => j.status === 'running')) {
+            store.loadAutoApplyJobs();
+        }
+    }, 1500);
+});
+
+onUnmounted(() => {
+    if (queuePollTimer) clearInterval(queuePollTimer);
+});
+
+function formatStepLabel(it) {
+    if (it.status === 'awaiting_review') {
+        return 'Waiting for your Confirm & Submit (or Skip) in the opened AutoApply tab';
+    }
+    const labels = {
+        preflight: 'Preflight checks',
+        matcher: 'Evaluating AI match',
+        cover_letter: 'Preparing cover letter',
+        navigation: 'Navigating dedicated tab to posting',
+        form_wait: 'Waiting for application form DOM',
+        captcha: 'Checking for Captcha',
+        autofill: 'Filling application fields',
+        verify_fill: 'Verifying filled values in DOM',
+        required_check: 'Checking required & unknown fields',
+        submit: 'Submitting form',
+        record_app: 'Recording application',
+    };
+    const key = it.failed_step || it.current_step;
+    return key ? (labels[key] || key) : 'Queued';
+}
+
+async function focusAutoApplyTab(jobId) {
+    try {
+        await callExtension('focus_autoapply_tab', { jobId });
+    } catch (err) {
+        store.notify(err.message, 'warning');
+    }
+}
+
+function batchSummary(batch) {
+    const items = batch.items || [];
+    const applied = items.filter((i) => i.status === 'applied').length;
+    const review = items.filter((i) => i.status === 'awaiting_review').length;
+    const attn = items.filter((i) => i.status === 'needs_attention').length;
+    const skipped = items.filter((i) => i.status === 'skipped').length;
+    const reviewPart = review ? ` · ${review} awaiting review` : '';
+    return `${applied}/${items.length} applied${reviewPart} · ${attn} needs attention · ${skipped} skipped · ${batch.submission_mode}`;
+}
+
+function formatAttentionReason(reason) {
+    const map = {
+        captcha: 'Captcha',
+        missing_required: 'Missing Required',
+        unknown_fields: 'Unknown Fields',
+        fill_mismatch: 'Fill Mismatch',
+        uncertain_submit: 'Uncertain Submit',
+        error: 'Runtime Error',
+    };
+    return map[reason] || reason;
+}
+
+function vacancyTitle(vid) {
+    return store.vacancies.find((v) => v.id === vid)?.full_position_name || vid;
+}
+
+function vacancyUrl(vid) {
+    const u = store.vacancies.find((v) => v.id === vid)?.url;
+    return u && isSafeHttpUrl(u) ? u : null;
+}
+
+async function saveLoggedSelectorMapping(batchId, vacancyId, idx, selectorString) {
+    const elementCode = selectorMapChoices[`${batchId}:${vacancyId}:${idx}`];
+    const url = vacancyUrl(vacancyId);
+    if (!elementCode || !url || !selectorString) return;
+    try {
+        await store.saveFormSelectorMapping(url, elementCode, selectorString);
+        store.notify(`Saved selector "${selectorString}" for ${elementCode}.`, 'success');
+    } catch (err) {
+        logger.error('JobsPage.saveLoggedSelectorMapping', err);
+        store.notify(err.message, 'error');
+    }
+}
+
+async function deleteAutoApplyBatch(batch) {
+    if (!confirm(`Delete AutoApply batch "${batch.title}"?`)) return;
+    try {
+        await store.deleteAutoApplyJob(batch.id);
+        store.notify('AutoApply batch deleted.', 'info');
+    } catch (err) {
+        logger.error('JobsPage.deleteAutoApplyBatch', err);
         store.notify(err.message, 'error');
     }
 }

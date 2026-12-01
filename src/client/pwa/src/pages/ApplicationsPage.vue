@@ -3,7 +3,17 @@
         <div class="pwa-card">
             <div class="card-header-bar">
                 <h2>Application Lifecycle Tracker</h2>
-                <span class="tag-status">{{ rows.length }} application{{ rows.length === 1 ? '' : 's' }}</span>
+                <div class="header-actions">
+                    <span class="tag-status">{{ rows.length }} application{{ rows.length === 1 ? '' : 's' }}</span>
+                    <button
+                        v-if="draftCount > 0"
+                        type="button"
+                        class="clear-button btn-xs"
+                        @click="openClearDraftsModal"
+                    >
+                        Clear Drafts ({{ draftCount }})
+                    </button>
+                </div>
             </div>
             <div class="view-controls-bar ao-section-spaced">
                 <div class="search-input-wrap">
@@ -34,15 +44,21 @@
                             <th>Match Score</th>
                             <th>Status</th>
                             <th>Notes</th>
+                            <th>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr v-for="row in rows" :key="row.app.id">
                             <td data-label="Company">{{ row.companyName }}</td>
                             <td data-label="Role">
-                                <button v-if="row.vac" type="button" class="app-role-link" @click="store.selectedVacancyForModal = row.vac">
-                                    {{ row.roleName }}
-                                </button>
+                                <div v-if="row.vac" class="app-role-cell">
+                                    <button type="button" class="app-role-link" @click="openVacancyDetail(row.vac)">
+                                        {{ row.roleName }}
+                                    </button>
+                                    <router-link :to="`/apply/${row.vac.id}`" class="secondary-btn btn-xs ao-nav-link">
+                                        Review &amp; Apply
+                                    </router-link>
+                                </div>
                                 <span v-else>{{ row.roleName }}</span>
                             </td>
                             <td data-label="Applied">{{ formatDateTime(row.app.applied_at) }}</td>
@@ -71,9 +87,49 @@
                                     @change="store.updateApplicationStatusAndNotes(row.app.id, { notes: $event.target.value.trim() || null })"
                                 />
                             </td>
+                            <td data-label="Actions">
+                                <button
+                                    type="button"
+                                    class="clear-button btn-xs"
+                                    :aria-label="`Delete application for ${row.roleName}`"
+                                    @click="confirmDeleteApplication(row)"
+                                >
+                                    Delete
+                                </button>
+                            </td>
                         </tr>
                     </tbody>
                 </table>
+            </div>
+        </div>
+
+        <div
+            v-if="clearDraftsModalOpen"
+            class="ao-overlay-modal"
+            open
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="clear-drafts-title"
+            @mousedown.self="clearDraftsModalOpen = false"
+        >
+            <div class="ao-modal-card" tabindex="-1">
+                <div class="ao-modal-header">
+                    <h2 id="clear-drafts-title" class="ao-modal-title">Clear {{ draftCount }} Draft Application(s)</h2>
+                    <button class="ao-modal-close" type="button" aria-label="Close" @click="clearDraftsModalOpen = false">&times;</button>
+                </div>
+                <div class="ai-modal-body">
+                    <p>This removes all Draft application rows for the active profile. Submitted applications (Applied, Screening, Interview, Offered, Rejected) are untouched.</p>
+                    <label class="inline-check">
+                        <input v-model="deleteDraftCoverLetters" type="checkbox" />
+                        <span>Also delete saved draft cover letters not used by other applications</span>
+                    </label>
+                </div>
+                <div class="ao-modal-footer">
+                    <button type="button" class="secondary-btn" @click="clearDraftsModalOpen = false">Cancel</button>
+                    <button type="button" class="primary-btn" :disabled="clearingDrafts" @click="executeClearDrafts">
+                        {{ clearingDrafts ? 'Clearing...' : 'Clear Drafts' }}
+                    </button>
+                </div>
             </div>
         </div>
     </div>
@@ -81,13 +137,69 @@
 
 <script setup>
 import { computed, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { APPLICATION_STATUSES } from '../models/constants.js';
+import { logger } from '../services/logger.js';
 import { useAppStore } from '../stores/appStore.js';
 import { formatDateTime } from '../utils/helpers.js';
 
 const store = useAppStore();
+const router = useRouter();
 const searchQuery = ref('');
 const statusFilter = ref('');
+const clearDraftsModalOpen = ref(false);
+const deleteDraftCoverLetters = ref(false);
+const clearingDrafts = ref(false);
+
+const draftCount = computed(() => {
+    const activeProfId = store.activeProfile?.profile_id || store.activeProfileId;
+    return store.allApplications.filter(
+        (a) => a.status === 'Draft' && (!activeProfId || a.profile_id === activeProfId)
+    ).length;
+});
+
+function openClearDraftsModal() {
+    deleteDraftCoverLetters.value = false;
+    clearDraftsModalOpen.value = true;
+}
+
+async function executeClearDrafts() {
+    clearingDrafts.value = true;
+    try {
+        const activeProfId = store.activeProfile?.profile_id || store.activeProfileId || null;
+        const res = await store.clearDrafts({
+            profileId: activeProfId,
+            deleteDraftCoverLetters: deleteDraftCoverLetters.value,
+        });
+        clearDraftsModalOpen.value = false;
+        const clPart = res?.deletedCoverLetters ? ` and ${res.deletedCoverLetters} draft cover letter(s)` : '';
+        store.notify(`Cleared ${res?.deletedApplications ?? 0} draft application(s)${clPart}.`, 'info');
+    } catch (err) {
+        logger.error('ApplicationsPage.executeClearDrafts', err);
+        store.notify(err.message, 'error');
+    } finally {
+        clearingDrafts.value = false;
+    }
+}
+
+async function confirmDeleteApplication(row) {
+    const label = `${row.roleName} (${row.app.status})`;
+    const extra = row.app.status !== 'Draft' ? '\n\nWarning: This application is not a Draft.' : '';
+    if (!confirm(`Remove application "${label}" from your tracker?${extra}`)) return;
+    try {
+        await store.removeApplication(row.app.id);
+        store.notify('Application removed.', 'info');
+    } catch (err) {
+        logger.error('ApplicationsPage.confirmDeleteApplication', err);
+        store.notify(err.message, 'error');
+    }
+}
+
+function openVacancyDetail(vac) {
+    if (vac?.id && router) {
+        router.push(`/vacancies/${vac.id}`);
+    }
+}
 
 const rows = computed(() => {
     const vacById = new Map(store.vacancies.map((v) => [v.id, v]));

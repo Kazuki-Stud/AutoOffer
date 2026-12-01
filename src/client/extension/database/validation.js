@@ -11,8 +11,14 @@ export const ENUMS = {
   sync_level:        ['none', 'url_only', 'full'],
   vacancy_source:    ['auto', 'manual'],
   vacancy_status:    ['new', 'complete', 'error'],
-  application_status:['Applied', 'Screening', 'Interview', 'Offered', 'Rejected'],
-  submission_mode:   ['manual', 'semi_automated'],
+  application_status:         ['Draft', 'Applied', 'Screening', 'Interview', 'Offered', 'Rejected'],
+  submission_mode:            ['manual', 'semi_automated'],
+  autoapply_execution_mode:   ['immediate', 'scheduled'],
+  autoapply_status:           ['scheduled', 'running', 'paused', 'completed', 'cancelled', 'failed'],
+  autoapply_field_scope:      ['required_only', 'all_possible'],
+  autoapply_cover_letter_mode:['generate_ai', 'local_template', 'none'],
+  autoapply_submission_mode:  ['step_through', 'auto_when_clean'],
+  autoapply_speed_preset:     ['greedy', 'balanced', 'careful', 'custom'],
 };
 
 const uuid  = (req = false) => ({ t: 'uuid', req });
@@ -118,6 +124,29 @@ export const RULES = {
   },
   app_settings: { key: str(100, true, 1), updated_at: iso() },
   automation_jobs: { id: uuid(), title: str(255), status: str(50), created_at: iso() },
+  autoapply_jobs: {
+    id: uuid(true),
+    title: str(255, true, 1),
+    profile_id: uuid(true),
+    resume_id: uuid(),
+    execution_mode: oneOf(ENUMS.autoapply_execution_mode, true),
+    scheduled_at: iso(),
+    field_fill_scope: oneOf(ENUMS.autoapply_field_scope, true),
+    cover_letter_mode: oneOf(ENUMS.autoapply_cover_letter_mode, true),
+    submission_mode: oneOf(ENUMS.autoapply_submission_mode, true),
+    status: oneOf(ENUMS.autoapply_status, true),
+    created_at: iso(true),
+    updated_at: iso(true),
+    started_at: iso(),
+    completed_at: iso(),
+  },
+  vacancy_blacklist: {
+    id: uuid(true),
+    url: url(true),
+    title: str(255),
+    source_host: str(255),
+    created_at: iso(true),
+  },
 };
 
 const PLAIN_SECRET_FIELDS = {
@@ -127,13 +156,19 @@ const PLAIN_SECRET_FIELDS = {
 };
 
 const SETTING_RULES = {
-  private_use_only:           (v) => typeof v === 'boolean',
-  auto_sync_pwa_on_grab:      (v) => typeof v === 'boolean',
-  submission_mode:            (v) => ENUMS.submission_mode.includes(v),
-  selector_poll_interval_min: (v) => Number.isInteger(v) && v >= 1 && v <= 60,
-  ai_consent_given_at:        (v) => v === null || ISO_RE.test(v),
-  ai_consent_version:         (v) => v === null || (typeof v === 'string' && v.length <= 20),
-  server_base_url:            (v) => typeof v === 'string' && URL_RE.test(v),
+  private_use_only:                     (v) => typeof v === 'boolean',
+  auto_sync_pwa_on_grab:                (v) => typeof v === 'boolean',
+  submission_mode:                      (v) => ENUMS.submission_mode.includes(v),
+  selector_poll_interval_min:           (v) => Number.isInteger(v) && v >= 1 && v <= 60,
+  ai_consent_given_at:                  (v) => v === null || ISO_RE.test(v),
+  ai_consent_version:                   (v) => v === null || (typeof v === 'string' && v.length <= 20),
+  server_base_url:                      (v) => typeof v === 'string' && URL_RE.test(v),
+  autoapply_speed_preset:               (v) => ENUMS.autoapply_speed_preset.includes(v),
+  autoapply_field_delay_ms:             (v) => Number.isInteger(v) && v >= 0 && v <= 5000,
+  autoapply_pre_submit_delay_ms:        (v) => Number.isInteger(v) && v >= 0 && v <= 5000,
+  autoapply_next_vacancy_delay_ms:      (v) => Number.isInteger(v) && v >= 0 && v <= 15000,
+  autoapply_page_timeout_ms:            (v) => Number.isInteger(v) && v >= 2000 && v <= 60000,
+  autoapply_require_zero_unknown_fields:(v) => typeof v === 'boolean',
 };
 export const SETTING_KEYS = Object.keys(SETTING_RULES);
 

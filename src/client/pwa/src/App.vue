@@ -7,17 +7,6 @@
                 <router-view />
             </ErrorBoundary>
         </main>
-        <VacancyModal
-        v-if="store.selectedVacancyForModal"
-        :vacancy="store.selectedVacancyForModal"
-        @close="store.selectedVacancyForModal = null"
-        @review-apply="openReviewApply"
-        />
-        <ReviewApplyModal
-        v-if="store.reviewApplyVacancy"
-        :vacancy="store.reviewApplyVacancy"
-        @close="store.reviewApplyVacancy = null"
-        />
         <AiConsentModal v-if="store.consentRequest" />
         <ToastContainer />
     </div>
@@ -32,17 +21,11 @@ import { useDeviceInfo } from './composables/useDeviceInfo.js';
 import { registerGlobalHttpErrorHandler } from './services/httpClient.js';
 import { useAppStore } from './stores/appStore.js';
 
-const VacancyModal = defineAsyncComponent(() => import('./components/VacancyModal.vue'));
-const ReviewApplyModal = defineAsyncComponent(() => import('./components/ReviewApplyModal.vue'));
 const AiConsentModal = defineAsyncComponent(() => import('./components/AiConsentModal.vue'));
 
 const store = useAppStore();
+store.loading = true;
 useDeviceInfo();
-
-function openReviewApply(vacancy) {
-    store.selectedVacancyForModal = null;
-    store.reviewApplyVacancy = vacancy;
-}
 
 function onBridgeMessage(event) {
     if (event.source !== window || event.data?.type !== 'AUTOOFFER_DATA_UPDATED') return;
@@ -50,7 +33,10 @@ function onBridgeMessage(event) {
     if (reason === 'vacancies_grabbed') store.syncVacanciesQuietly({ respectSetting: true });
     else if (reason === 'vacancies_updated') store.syncVacanciesQuietly({ respectSetting: false });
     else if (reason === 'vacancies_cleared') store.syncVacanciesQuietly({ respectSetting: false, pruneRemoved: true });
-    else store.refreshDisplay();
+    else if (reason === 'autoapply_updated') {
+        store.loadAutoApplyJobs();
+        store.refreshDisplay();
+    } else store.refreshDisplay();
 }
 
 onMounted(() => {
