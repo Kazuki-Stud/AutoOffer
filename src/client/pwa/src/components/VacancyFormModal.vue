@@ -311,7 +311,7 @@ async function onSubmit() {
 
     saving.value = true;
     try {
-        await store.saveManualVacancy({
+        const saveResult = await store.saveManualVacancy({
             id: props.vacancy?.id || null,
             full_position_name: title,
             url,
@@ -330,7 +330,15 @@ async function onSubmit() {
             work_format_id: form.work_format_id || null,
             employment_type_id: form.employment_type_id || null,
         });
-        store.notify(isEditing.value ? 'Vacancy updated.' : 'Vacancy added.', 'success');
+        if (saveResult?.unblacklisted) {
+            store.notify(
+                'Vacancy saved. Note: this exact URL was previously blacklisted and has been removed from the blacklist.',
+                'info',
+                6000
+            );
+        } else {
+            store.notify(isEditing.value ? 'Vacancy updated.' : 'Vacancy added.', 'success');
+        }
         emit('saved');
         emit('close');
     } catch (err) {

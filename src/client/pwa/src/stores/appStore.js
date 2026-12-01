@@ -3,18 +3,26 @@ import { toRaw } from 'vue';
 import { db } from '../../../extension/database/database.js';
 import { migrateLegacySecrets, saveAiConfiguration } from '../../../extension/database/crypto.js';
 import {
+    addVacanciesToBlacklist,
+    clearDraftApplications,
+    clearVacancyBlacklist,
     createApplication,
     deleteAiConfiguration,
+    deleteApplication,
     deleteProfileCascade,
     deleteResume,
+    deleteVacanciesBulk,
     deleteVacancy,
     ensureDefaultProfile,
     getOrCreateByName,
     getSetting,
     hasAiConsent,
+    isUrlBlacklisted,
     newId,
     nowIso,
     recordAiConsent,
+    removeBlacklistByUrl,
+    removeBlacklistEntry,
     saveVacancy,
     setActiveAiConfiguration,
     setApplicationStatus,
@@ -76,6 +84,8 @@ export const useAppStore = defineStore('app', {
         profiles: [],
         profileResumes: [],
         jobs: [],
+        autoapplyJobs: [],
+        blacklist: [],
         aiConfigs: [],
         aiConsent: { consented: false, givenAt: null },
 
@@ -88,6 +98,12 @@ export const useAppStore = defineStore('app', {
             private_use_only: false,
             auto_sync_pwa_on_grab: true,
             submission_mode: 'semi_automated',
+            autoapply_speed_preset: 'balanced',
+            autoapply_field_delay_ms: 40,
+            autoapply_pre_submit_delay_ms: 150,
+            autoapply_next_vacancy_delay_ms: 400,
+            autoapply_page_timeout_ms: 12000,
+            autoapply_require_zero_unknown_fields: true,
         },
 
         consentRequest: null,
@@ -95,7 +111,7 @@ export const useAppStore = defineStore('app', {
 
     getters: {
         sourceTagLabel: (s) =>
-        s.isExtensionConnected ? 'Extension Source of Truth · Manual Sync' : 'Standalone Local · Dexie v7',
+        s.isExtensionConnected ? 'Extension Source of Truth · Manual Sync' : 'Standalone Local · Dexie v8',
         activeProfile: (s) =>
             s.profiles.find((p) => p.profile_id === s.activeProfileId) ||
             s.profiles.find((p) => p.is_default) ||
@@ -200,6 +216,8 @@ export const useAppStore = defineStore('app', {
                     this.loadPlatforms(),
                     this.loadProfiles(),
                     this.loadJobs(),
+                    this.loadAutoApplyJobs(),
+                    this.loadBlacklist(),
                     this.refreshDisplay(),
                 ]);
                 setupExtensionAutoPairing({
@@ -233,6 +251,8 @@ export const useAppStore = defineStore('app', {
                     this.loadPlatforms(),
                     this.loadProfiles(),
                     this.loadJobs(),
+                    this.loadAutoApplyJobs(),
+                    this.loadBlacklist(),
                 ]);
                 await this.syncVacanciesQuietly({ respectSetting: true });
             } finally {
@@ -280,6 +300,15 @@ export const useAppStore = defineStore('app', {
                 const status = await detectExtensionStatus();
                 this.isExtensionConnected = status.connected;
                 await Promise.all([this.loadSettings(), this.loadPlatforms(), this.loadProfiles(), this.loadJobs(), this.refreshDisplay()]);
+                await Promise.all([
+                    this.loadSettings(),
+                    this.loadPlatforms(),
+                    this.loadProfiles(),
+                    this.loadJobs(),
+                    this.loadAutoApplyJobs(),
+                    this.loadBlacklist(),
+                    this.refreshDisplay(),
+                ]);
                 this.syncStatusText = `Synchronized ${(rows || []).length} vacancies.`;
                 this.syncStatusType = 'success';
                 this.notify(this.syncStatusText, 'success');
@@ -644,6 +673,12 @@ export const useAppStore = defineStore('app', {
                 private_use_only: Boolean(await getSetting('private_use_only')),
                 auto_sync_pwa_on_grab: (await getSetting('auto_sync_pwa_on_grab')) !== false,
                 submission_mode: (await getSetting('submission_mode')) || 'semi_automated',
+                autoapply_speed_preset: (await getSetting('autoapply_speed_preset')) || 'balanced',
+                autoapply_field_delay_ms: Number((await getSetting('autoapply_field_delay_ms')) ?? 40),
+                autoapply_pre_submit_delay_ms: Number((await getSetting('autoapply_pre_submit_delay_ms')) ?? 150),
+                autoapply_next_vacancy_delay_ms: Number((await getSetting('autoapply_next_vacancy_delay_ms')) ?? 400),
+                autoapply_page_timeout_ms: Number((await getSetting('autoapply_page_timeout_ms')) ?? 12000),
+                autoapply_require_zero_unknown_fields: (await getSetting('autoapply_require_zero_unknown_fields')) !== false,
             };
             await this.loadAiConfigs();
         },
@@ -758,6 +793,9 @@ export const useAppStore = defineStore('app', {
                 skill_ids: localSkillIds,
             };
 
+            const wasBlacklistedLocally = await isUrlBlacklisted(cleanUrl);
+            let unblacklistedRemote = false;
+
             if (this.isExtensionConnected) {
                 const saved = await callExtension('save_vacancy', {
                     vacancy: {
@@ -766,6 +804,10 @@ export const useAppStore = defineStore('app', {
                         skills: cleanSkills,
                     },
                 });
+                unblacklistedRemote = Boolean(saved?.unblacklisted);
+                if (wasBlacklistedLocally) {
+                    await removeBlacklistByUrl(cleanUrl);
+                }
                 await mirrorVacanciesToLocalDb([
                     {
                         ...saved,
@@ -778,8 +820,140 @@ export const useAppStore = defineStore('app', {
                 await saveVacancy(record, { source: record.source });
             }
 
+            await this.loadBlacklist();
             await this.refreshDisplay();
-            return record.id;
+            return { id: record.id, unblacklisted: Boolean(wasBlacklistedLocally || unblacklistedRemote) };
+        },
+
+        async removeApplication(appId) {
+            if (this.isExtensionConnected) {
+                await callExtension('delete_application', { id: appId });
+            }
+            await deleteApplication(appId);
+            await this.refreshDisplay();
+        },
+
+        async clearDrafts({ profileId = null, deleteDraftCoverLetters = false } = {}) {
+            let res;
+            if (this.isExtensionConnected) {
+                res = await callExtension('clear_draft_applications', { profileId, deleteDraftCoverLetters });
+            }
+            const localRes = await clearDraftApplications(profileId, { deleteDraftCoverLetters });
+            await this.refreshDisplay();
+            return res || localRes;
+        },
+
+        async bulkDeleteVacancies(vacancyIds, { blacklist = true, deleteDrafts = true } = {}) {
+            let res;
+            if (this.isExtensionConnected) {
+                res = await callExtension('bulk_delete_vacancies', { vacancyIds, blacklist, deleteDrafts }, 10000);
+            }
+            const localRes = await deleteVacanciesBulk(vacancyIds, { blacklist, deleteDrafts });
+            await this.loadBlacklist();
+            await this.refreshDisplay();
+            return res || localRes;
+        },
+
+        async loadBlacklist() {
+            if (this.isExtensionConnected) {
+                try {
+                    const remote = await callExtension('get_blacklist');
+                    const plain = Array.isArray(remote) ? JSON.parse(JSON.stringify(remote)) : [];
+                    await db.vacancy_blacklist.clear();
+                    if (plain.length) await db.vacancy_blacklist.bulkPut(plain);
+                    this.blacklist = plain.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+                    return;
+                } catch (err) {
+                    logger.warn('appStore.loadBlacklist', 'Extension blacklist load failed; using local cache', err);
+                }
+            }
+            const local = await db.vacancy_blacklist.toArray();
+            this.blacklist = local.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+        },
+
+        async addBlacklistUrls(items) {
+            if (this.isExtensionConnected) {
+                await callExtension('add_to_blacklist', { items });
+            }
+            const added = await addVacanciesToBlacklist(items);
+            await this.loadBlacklist();
+            return added;
+        },
+
+        async removeBlacklistItem(id) {
+            if (this.isExtensionConnected) {
+                await callExtension('remove_from_blacklist', { id });
+            }
+            await removeBlacklistEntry(id);
+            await this.loadBlacklist();
+        },
+
+        async clearAllBlacklist() {
+            if (this.isExtensionConnected) {
+                await callExtension('clear_blacklist');
+            }
+            await clearVacancyBlacklist();
+            await this.loadBlacklist();
+        },
+
+        async loadAutoApplyJobs() {
+            if (this.isExtensionConnected) {
+                try {
+                    const remote = await callExtension('get_autoapply_jobs');
+                    const plain = Array.isArray(remote) ? JSON.parse(JSON.stringify(remote)) : [];
+                    await db.autoapply_jobs.clear();
+                    if (plain.length) await db.autoapply_jobs.bulkPut(plain);
+                    this.autoapplyJobs = plain;
+                    return;
+                } catch (err) {
+                    logger.warn('appStore.loadAutoApplyJobs', 'Extension AutoApply jobs load failed; using local cache', err);
+                }
+            }
+            const local = await db.autoapply_jobs.toArray();
+            this.autoapplyJobs = local.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+        },
+
+        async createAutoApplyJob(jobPayload, { startImmediately = true } = {}) {
+            if (!this.isExtensionConnected) {
+                throw new Error('Extension must be connected to create or run AutoApply jobs.');
+            }
+            const plain = JSON.parse(JSON.stringify(toRaw(jobPayload)));
+            const saved = await callExtension('save_autoapply_job', { job: plain, startImmediately }, 10000);
+            if (saved) await db.autoapply_jobs.put(JSON.parse(JSON.stringify(saved)));
+            await this.loadAutoApplyJobs();
+            return saved;
+        },
+
+        async startAutoApplyJob(jobId) {
+            await callExtension('start_autoapply_job', { jobId });
+            await this.loadAutoApplyJobs();
+        },
+
+        async pauseAutoApplyJob(jobId) {
+            await callExtension('pause_autoapply_job', { jobId });
+            await this.loadAutoApplyJobs();
+        },
+
+        async cancelAutoApplyJob(jobId) {
+            await callExtension('cancel_autoapply_job', { jobId });
+            await this.loadAutoApplyJobs();
+        },
+
+        async deleteAutoApplyJob(jobId) {
+            if (this.isExtensionConnected) {
+                await callExtension('delete_autoapply_job', { jobId });
+            }
+            await db.autoapply_jobs.delete(jobId);
+            await this.loadAutoApplyJobs();
+        },
+
+        async retryOrSkipAutoApplyItem(jobId, vacancyId, mode, { runImmediately = false } = {}) {
+            await callExtension('retry_or_skip_autoapply_item', { jobId, vacancyId, mode, runImmediately });
+            await this.loadAutoApplyJobs();
+        },
+
+        async saveFormSelectorMapping(targetUrl, elementCode, selectorString) {
+            return callExtension('save_form_selector_mapping', { targetUrl, elementCode, selectorString });
         },
 
         async removeVacancy(vacancyId) {

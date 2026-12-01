@@ -78,9 +78,60 @@
                 <label for="pagination-limit">Page Limit:</label>
                 <input type="number" id="pagination-limit" min="1" max="50" value="2" />
             </div>
+            <label class="popup-check-row">
+                <input type="checkbox" id="collect-and-apply-toggle" />
+                <span>Collect &amp; AutoApply in one run</span>
+            </label>
+            <div id="collect-autoapply-options" class="popup-autoapply-box" hidden>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label for="popup-aa-resume">Resume Variant:</label>
+                    <select id="popup-aa-resume" class="form-select"></select>
+                </div>
+                <div class="popup-sub-grid">
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label for="popup-aa-scope">Fill Scope:</label>
+                        <select id="popup-aa-scope" class="form-select">
+                            <option value="all_possible">All Fields</option>
+                            <option value="required_only">Required Only</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label for="popup-aa-submit">Submit:</label>
+                        <select id="popup-aa-submit" class="form-select">
+                            <option value="step_through">Step-Through</option>
+                            <option value="auto_when_clean">Auto When Clean</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="popup-sub-grid">
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label for="popup-aa-cover">Cover Letter:</label>
+                        <select id="popup-aa-cover" class="form-select">
+                            <option value="local_template">Local Template</option>
+                            <option value="generate_ai">Generate AI</option>
+                            <option value="none">None</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label for="popup-aa-speed">Speed:</label>
+                        <select id="popup-aa-speed" class="form-select">
+                            <option value="balanced">Balanced</option>
+                            <option value="greedy">Greedy (0ms)</option>
+                            <option value="careful">Careful</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
             <div class="button-group">
                 <button id="start-automation" type="button" class="primary-action-btn">Start Automation</button>
                 <button id="stop-automation" type="button" class="secondary-btn">Stop</button>
+            </div>
+            <div id="popup-autoapply-queue-card" class="popup-queue-banner" hidden>
+                <div id="popup-autoapply-queue-text" class="popup-queue-title">AutoApply Queue</div>
+                <div class="button-group" style="margin-top: 0;">
+                    <button id="popup-aa-pause-btn" type="button" class="secondary-btn btn-prompt-sm">Pause</button>
+                    <button id="popup-aa-cancel-btn" type="button" class="secondary-btn btn-prompt-sm">Cancel</button>
+                </div>
             </div>
             <div id="save-modified-job-prompt" class="save-job-prompt" role="region" aria-label="Save modified job" hidden>
                 <div id="save-modified-job-text" class="save-job-prompt-text">Save changes to this job?</div>

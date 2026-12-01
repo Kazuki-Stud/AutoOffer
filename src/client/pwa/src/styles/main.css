@@ -2789,6 +2789,225 @@ line-height: 1.4;
     }
 }
 
+.bulk-select-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.vacancy-select-title-wrap {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    flex: 1 1 160px;
+    min-width: 0;
+}
+
+.vacancy-select-checkbox {
+    width: 18px;
+    height: 18px;
+    margin-top: 2px;
+    flex-shrink: 0;
+    cursor: pointer;
+    accent-color: var(--color-primary);
+}
+
+.vacancy-item--selected {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 1px var(--color-primary), 0 6px 18px rgba(37, 99, 235, 0.18);
+}
+
+.bulk-action-bar {
+    position: sticky;
+    bottom: 16px;
+    z-index: 8000;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    background: var(--bg-surface);
+    border: 1px solid var(--color-primary);
+    border-radius: 12px;
+    padding: 12px 18px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+}
+
+.bulk-action-count {
+    font-weight: 700;
+    color: var(--text-primary);
+    font-size: 0.92rem;
+}
+
+.bulk-action-buttons {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.aa-conflicts-list,
+.aa-items-list,
+.blacklist-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.aa-conflict-row,
+.blacklist-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 10px 12px;
+}
+
+.aa-conflict-info,
+.blacklist-info {
+    min-width: 0;
+    flex: 1 1 200px;
+}
+
+.blacklist-url {
+    font-size: 0.82rem;
+    color: var(--color-primary);
+    word-break: break-all;
+}
+
+.blacklist-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.blacklist-add-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.blacklist-add-row input {
+    flex: 1 1 240px;
+    min-width: 0;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    border-radius: 8px;
+    padding: 9px 14px;
+    font-size: 0.88rem;
+    color: var(--input-text);
+}
+
+.aa-batch-card {
+    background: var(--input-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.aa-items-list {
+    border-top: 1px solid var(--border-color);
+    padding-top: 12px;
+}
+
+.aa-item-row {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.aa-item-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.aa-attention-badge {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 2px 8px;
+    border-radius: 9999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    background: rgba(245, 158, 11, 0.16);
+    color: #fbbf24;
+    border: 1px solid rgba(245, 158, 11, 0.4);
+}
+
+[data-theme='light'] .aa-attention-badge {
+    background: #fef3c7;
+    color: #92400e;
+    border-color: #fcd34d;
+}
+
+.aa-unknown-fields-box {
+    background: var(--input-bg);
+    border: 1px dashed rgba(245, 158, 11, 0.5);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.aa-unknown-field-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-top: 6px;
+    border-top: 1px solid var(--border-subtle);
+}
+
+.aa-unknown-field-row:first-of-type {
+    padding-top: 0;
+    border-top: none;
+}
+
+.aa-unknown-field-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 200px;
+}
+
+.aa-unknown-map-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+@media (max-width: 680px) {
+    .bulk-action-bar {
+        bottom: calc(72px + env(safe-area-inset-bottom));
+    }
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+    .vacancy-select-checkbox {
+        width: 24px;
+        height: 24px;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
         animation-duration: 0.01ms !important;

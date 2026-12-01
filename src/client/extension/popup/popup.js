@@ -1,5 +1,5 @@
 import { db } from '../database/database.js';
-import { deleteVacancy, ensureDefaultProfile } from '../database/repository.js';
+import { deleteVacancy, ensureDefaultProfile, hasAiConsent, recordAiConsent, SPEED_PRESET_TIMINGS } from '../database/repository.js';
 import { seedDatabase } from '../database/seed.js';
 
 const PWA_DEFAULT_URL = 'https://kazuki-stud.github.io/AutoOffer/';
@@ -430,6 +430,29 @@ async function renderPlatformsRegistryList() {
             inp.id = inputId;
             inp.type = 'text';
             inp.value = matched ? matched.selector_string : '';
+
+            const pickBtn = document.createElement('button');
+            pickBtn.type = 'button';
+            pickBtn.className = 'action-btn-sm pick-selector-btn';
+            pickBtn.title = `Pick ${et.name} element on active page`;
+            pickBtn.setAttribute('aria-label', `Pick ${et.name} element on page`);
+            pickBtn.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>';
+            pickBtn.addEventListener('click', () => {
+                chrome.runtime.sendMessage({
+                    action: 'start_selector_picker',
+                    platformId: p.id,
+                    hostname: p.code,
+                    elementTypeId: et.id,
+                    fieldLabel: `${p.name || p.code} · ${et.name}`,
+                }, (res) => {
+                    if (res?.success) {
+                        showInlineFeedback('platforms-feedback', `Picker active on page — click target for "${et.name}".`);
+                    } else {
+                        showInlineFeedback('platforms-feedback', res?.error || 'Could not start picker on active tab.', true);
+                    }
+                });
+            });
+
             const sb = document.createElement('button');
             sb.type = 'button';
             sb.className = 'action-btn-sm';
@@ -452,7 +475,7 @@ async function renderPlatformsRegistryList() {
                     }
                 });
             });
-            ig.append(inp, sb);
+            ig.append(inp, pickBtn, sb);
             g.append(lbl, ig);
             selectorsContainer.appendChild(g);
         }
@@ -504,9 +527,33 @@ document.addEventListener('DOMContentLoaded', async () => {
         await updateModifiedFlag();
     }
     await renderPlatformsRegistryList();
+    await loadPopupResumes(document.getElementById('runner-profile-select')?.value);
+    await refreshAutoApplyQueueCard();
     await applyTranslations(currentLang);
     await updateVacancyCount();
     await updateSystemMetrics();
+
+    document.getElementById('collect-and-apply-toggle')?.addEventListener('change', (e) => {
+        const box = document.getElementById('collect-autoapply-options');
+        if (box) box.hidden = !e.target.checked;
+    });
+
+    document.getElementById('popup-aa-pause-btn')?.addEventListener('click', () => {
+        const card = document.getElementById('popup-autoapply-queue-card');
+        const jobId = card?.dataset.jobId;
+        const isPaused = card?.dataset.status === 'paused';
+        if (!jobId) return;
+        chrome.runtime.sendMessage(
+            { action: isPaused ? 'resume_autoapply_job' : 'pause_autoapply_job', jobId },
+            () => refreshAutoApplyQueueCard()
+        );
+    });
+
+    document.getElementById('popup-aa-cancel-btn')?.addEventListener('click', () => {
+        const jobId = document.getElementById('popup-autoapply-queue-card')?.dataset.jobId;
+        if (!jobId) return;
+        chrome.runtime.sendMessage({ action: 'cancel_autoapply_job', jobId }, () => refreshAutoApplyQueueCard());
+    });
 
     jobSelect?.addEventListener('change', async () => {
         const job = currentCustomJobs.find((j) => j.id === jobSelect.value);
@@ -528,6 +575,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         await renderRunnerSummary(document.getElementById('target-websites').value, e.target.value, {
             syncRolesFromSource: !hasSavedJob,
         });
+        await loadPopupResumes(e.target.value);
     });
 
     document.getElementById('runner-roles-input')?.addEventListener('input', async (e) => {
@@ -664,6 +712,22 @@ document.getElementById('start-automation')?.addEventListener('click', async () 
         if (promptEl) promptEl.hidden = false;
     }
 
+    const collectAndApply = Boolean(document.getElementById('collect-and-apply-toggle')?.checked);
+    const coverMode = document.getElementById('popup-aa-cover')?.value || 'local_template';
+    if (collectAndApply && coverMode === 'generate_ai') {
+        const activeAi = await db.ai_configurations.where('is_active').equals(1).first();
+        const isRemote = activeAi && activeAi.provider_name !== 'local' && activeAi.provider_name !== 'local_cosine';
+        if (isRemote && !(await hasAiConsent())) {
+            const ok = confirm('GDPR Consent: Allow sending sanitized vacancy descriptions and resume text (without personal contact info) to your configured remote AI provider?');
+            if (!ok) {
+                setAutomationStatus('Cancelled: GDPR AI consent required for AI cover letter mode.', true);
+                return;
+            }
+            await recordAiConsent('1.0');
+        }
+    }
+
+    const speed = document.getElementById('popup-aa-speed')?.value || 'balanced';
     chrome.runtime.sendMessage({
         action: 'start_automation_workflow',
         config: {
@@ -675,6 +739,16 @@ document.getElementById('start-automation')?.addEventListener('click', async () 
             fieldsMode: activeJob?.fields_mode || 'all',
             jobTitle: activeJob?.title || 'Quick Automation',
             profileId,
+            collectAndApply,
+            autoapplyConfig: collectAndApply
+                ? {
+                    resume_id: document.getElementById('popup-aa-resume')?.value || null,
+                    field_fill_scope: document.getElementById('popup-aa-scope')?.value || 'all_possible',
+                    submission_mode: document.getElementById('popup-aa-submit')?.value || 'step_through',
+                    cover_letter_mode: coverMode,
+                    timings: { preset: speed, ...(SPEED_PRESET_TIMINGS[speed] || SPEED_PRESET_TIMINGS.balanced) },
+                }
+                : null,
         },
     }, (res) => {
         if (res && !res.success) setAutomationStatus('Error: ' + res.error, true);
@@ -701,8 +775,58 @@ chrome.runtime.onMessage.addListener((msg) => {
         setAutomationStatus('Failed: ' + msg.error, true);
         updateVacancyCount();
         updateSystemMetrics();
+    } else if (msg.action === 'autoapply_progress') {
+        renderAutoApplyQueueCard(msg.job);
+    } else if (msg.action === 'selector_picker_saved') {
+        renderPlatformsRegistryList();
     }
 });
+
+async function loadPopupResumes(profileId) {
+    const sel = document.getElementById('popup-aa-resume');
+    if (!sel) return;
+    const rows = profileId ? await db.resumes.where('profile_id').equals(profileId).toArray() : await db.resumes.toArray();
+    sel.innerHTML = '';
+    if (!rows.length) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'Default / None';
+        sel.appendChild(opt);
+        return;
+    }
+    for (const r of rows) {
+        const opt = document.createElement('option');
+        opt.value = r.id;
+        opt.textContent = r.title || 'Resume';
+        sel.appendChild(opt);
+    }
+}
+
+function renderAutoApplyQueueCard(job) {
+    const card = document.getElementById('popup-autoapply-queue-card');
+    const txt = document.getElementById('popup-autoapply-queue-text');
+    const pauseBtn = document.getElementById('popup-aa-pause-btn');
+    if (!card || !txt || !pauseBtn) return;
+
+    if (!job || !['running', 'paused', 'scheduled'].includes(job.status)) {
+        card.hidden = true;
+        return;
+    }
+    card.hidden = false;
+    card.dataset.jobId = job.id;
+    card.dataset.status = job.status;
+    const items = job.items || [];
+    const done = items.filter((i) => ['applied', 'skipped', 'needs_attention', 'failed'].includes(i.status)).length;
+    const attn = items.filter((i) => i.status === 'needs_attention').length;
+    txt.textContent = `AutoApply (${job.status}): ${done}/${items.length}${attn ? ` · ${attn} attention` : ''}`;
+    pauseBtn.textContent = job.status === 'paused' ? 'Resume' : 'Pause';
+}
+
+async function refreshAutoApplyQueueCard() {
+    const jobs = await db.autoapply_jobs.toArray();
+    const active = jobs.find((j) => j.status === 'running' || j.status === 'paused') || jobs.find((j) => j.status === 'scheduled');
+    renderAutoApplyQueueCard(active || null);
+}
 
 db.local_vacancies.hook('deleting', function () {
     this.onsuccess = async function () {

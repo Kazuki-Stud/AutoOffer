@@ -204,7 +204,25 @@
             </div>
 
             <div class="results-sort-bar">
-                <span class="results-count-text">{{ countLabel }}</span>
+                <div class="bulk-select-controls">
+                    <span class="results-count-text">{{ countLabel }}</span>
+                    <button
+                        v-if="filteredVacancies.length"
+                        type="button"
+                        class="secondary-btn btn-xs"
+                        @click="selectAllFiltered"
+                    >
+                        {{ allFilteredSelected ? 'Deselect Filtered' : 'Select All Filtered' }}
+                    </button>
+                    <button
+                        v-if="filteredVacancies.length"
+                        type="button"
+                        class="secondary-btn btn-xs"
+                        @click="invertFilteredSelection"
+                    >
+                        Invert Selection
+                    </button>
+                </div>
                 <div class="sort-control">
                     <svg class="sort-control-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M3 6h18M6 12h12M10 18h4" />
@@ -228,13 +246,23 @@
                 <div v-for="n in 6" :key="n" class="ao-skeleton"></div>
             </div>
             <div v-else-if="filteredVacancies.length" :class="layout === 'list' ? 'vacancies-list' : 'vacancies-grid'">
-                <div v-for="item in filteredVacancies" :key="item.id" class="vacancy-item" @click="openVacancyDetail(item)">
+                <div v-for="item in filteredVacancies" :key="item.id" class="vacancy-item" :class="{ 'vacancy-item--selected': selectedIds.has(item.id) }" @click="openVacancyDetail(item)">
                     <div :class="layout === 'list' ? 'vacancy-list-main' : ''">
                         <div class="vacancy-card-header">
-                            <div class="vacancy-title">
-                                <button type="button" class="vacancy-title-btn" @click.stop="openVacancyDetail(item)">
-                                    {{ item.full_position_name || 'Untitled Position' }}
-                                </button>
+                            <div class="vacancy-select-title-wrap">
+                                <input
+                                    type="checkbox"
+                                    class="vacancy-select-checkbox"
+                                    :checked="selectedIds.has(item.id)"
+                                    :aria-label="`Select ${item.full_position_name || 'vacancy'}`"
+                                    @click.stop
+                                    @change="toggleSelectVacancy(item.id)"
+                                />
+                                <div class="vacancy-title">
+                                    <button type="button" class="vacancy-title-btn" @click.stop="openVacancyDetail(item)">
+                                        {{ item.full_position_name || 'Untitled Position' }}
+                                    </button>
+                                </div>
                             </div>
                             <div class="vacancy-card-actions">
                                 <span class="vacancy-source-badge">{{ store.resolveSourceLabel(item) }}</span>
@@ -333,6 +361,60 @@
             </div>
         </section>
 
+        <div v-if="selectedIds.size > 0" class="bulk-action-bar" role="region" aria-label="Bulk vacancy actions">
+            <span class="bulk-action-count">{{ selectedIds.size }} selected</span>
+            <div class="bulk-action-buttons">
+                <button type="button" class="primary-btn" @click="autoApplyModalOpen = true">
+                    AutoApply ({{ selectedIds.size }})
+                </button>
+                <button type="button" class="clear-button" @click="openBulkDeleteConfirm">
+                    Delete Selected
+                </button>
+                <button type="button" class="secondary-btn" @click="clearSelection">
+                    Clear
+                </button>
+            </div>
+        </div>
+
+        <div
+            v-if="bulkDeleteConfirmOpen"
+            class="ao-overlay-modal"
+            open
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="bulk-del-title"
+            @mousedown.self="bulkDeleteConfirmOpen = false"
+        >
+            <div class="ao-modal-card" tabindex="-1">
+                <div class="ao-modal-header">
+                    <h2 id="bulk-del-title" class="ao-modal-title">Delete {{ selectedIds.size }} Selected Vacancies</h2>
+                    <button class="ao-modal-close" type="button" aria-label="Close" @click="bulkDeleteConfirmOpen = false">&times;</button>
+                </div>
+                <div class="ai-modal-body">
+                    <p>
+                        This will permanently remove the selected vacancies (vacancies with active Applied/Interview statuses are kept safe).
+                    </p>
+                    <label class="inline-check">
+                        <input v-model="bulkBlacklistOnDelete" type="checkbox" />
+                        <span>Also blacklist exact URLs so scraped runs never add them again</span>
+                    </label>
+                </div>
+                <div class="ao-modal-footer">
+                    <button type="button" class="secondary-btn" @click="bulkDeleteConfirmOpen = false">Cancel</button>
+                    <button type="button" class="primary-btn" :disabled="bulkDeleting" @click="confirmBulkDelete">
+                        {{ bulkDeleting ? 'Deleting...' : 'Delete Selected' }}
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <AutoApplyModal
+            :open="autoApplyModalOpen"
+            :vacancy-ids="Array.from(selectedIds)"
+            @close="autoApplyModalOpen = false"
+            @created="onAutoApplyCreated"
+        />
+
         <VacancyFormModal
             :open="formModalOpen"
             :vacancy="editingVacancy"
@@ -344,6 +426,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import AutoApplyModal from '../components/AutoApplyModal.vue';
 import VacancyFormModal from '../components/VacancyFormModal.vue';
 import { APPLICATION_STATUSES, KNOWN_SKILLS } from '../models/constants.js';
 import { logger } from '../services/logger.js';
@@ -356,6 +439,11 @@ const layout = ref(localStorage.getItem('ao_vacancies_layout') === 'list' ? 'lis
 const formModalOpen = ref(false);
 const editingVacancy = ref(null);
 const filtersExpanded = ref(true);
+const selectedIds = ref(new Set());
+const autoApplyModalOpen = ref(false);
+const bulkDeleteConfirmOpen = ref(false);
+const bulkBlacklistOnDelete = ref(true);
+const bulkDeleting = ref(false);
 
 const filterText = ref('');
 const workFormatFilter = ref('');
@@ -844,6 +932,71 @@ const filteredVacancies = computed(() => {
         return (b.posted_at || b.created_at || '').localeCompare(a.posted_at || a.created_at || '');
     });
 });
+
+const allFilteredSelected = computed(
+    () => filteredVacancies.value.length > 0 && filteredVacancies.value.every((v) => selectedIds.value.has(v.id))
+);
+
+function toggleSelectVacancy(id) {
+    const next = new Set(selectedIds.value);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    selectedIds.value = next;
+}
+
+function selectAllFiltered() {
+    const next = new Set(selectedIds.value);
+    if (allFilteredSelected.value) {
+        for (const v of filteredVacancies.value) next.delete(v.id);
+    } else {
+        for (const v of filteredVacancies.value) next.add(v.id);
+    }
+    selectedIds.value = next;
+}
+
+function invertFilteredSelection() {
+    const next = new Set(selectedIds.value);
+    for (const v of filteredVacancies.value) {
+        if (next.has(v.id)) next.delete(v.id);
+        else next.add(v.id);
+    }
+    selectedIds.value = next;
+}
+
+function clearSelection() {
+    selectedIds.value = new Set();
+}
+
+function openBulkDeleteConfirm() {
+    bulkBlacklistOnDelete.value = true;
+    bulkDeleteConfirmOpen.value = true;
+}
+
+async function confirmBulkDelete() {
+    bulkDeleting.value = true;
+    try {
+        const ids = Array.from(selectedIds.value);
+        const res = await store.bulkDeleteVacancies(ids, {
+            blacklist: bulkBlacklistOnDelete.value,
+            deleteDrafts: true,
+        });
+        clearSelection();
+        bulkDeleteConfirmOpen.value = false;
+        const skippedMsg = res.skippedApplied?.length ? ` (${res.skippedApplied.length} kept because already applied)` : '';
+        const blMsg = res.blacklisted ? `, blacklisted ${res.blacklisted} URL(s)` : '';
+        store.notify(`Deleted ${res.deleted} vacancy(ies)${blMsg}${skippedMsg}.`, 'info', 5500);
+    } catch (err) {
+        logger.error('VacanciesPage.confirmBulkDelete', err);
+        store.notify(err.message, 'error', 6000);
+    } finally {
+        bulkDeleting.value = false;
+    }
+}
+
+function onAutoApplyCreated() {
+    clearSelection();
+    router.push('/jobs');
+}
 
 const countLabel = computed(() => {
     const total = store.vacancies.length;

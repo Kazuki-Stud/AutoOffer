@@ -4,6 +4,12 @@ import { SETTING_KEYS } from './validation.js';
 export const newId = () => crypto.randomUUID();
 export const nowIso = () => new Date().toISOString();
 
+export const SPEED_PRESET_TIMINGS = {
+  greedy:   { fieldDelayMs: 0,   preSubmitDelayMs: 0,   nextVacancyDelayMs: 0,    pageTimeoutMs: 10000 },
+  balanced: { fieldDelayMs: 40,  preSubmitDelayMs: 150, nextVacancyDelayMs: 400,  pageTimeoutMs: 12000 },
+  careful:  { fieldDelayMs: 180, preSubmitDelayMs: 600, nextVacancyDelayMs: 1500, pageTimeoutMs: 18000 },
+};
+
 export const DEFAULT_SETTINGS = {
   private_use_only: false,
   auto_sync_pwa_on_grab: true,
@@ -12,6 +18,12 @@ export const DEFAULT_SETTINGS = {
   ai_consent_given_at: null,
   ai_consent_version: null,
   server_base_url: 'http://localhost:8080',
+  autoapply_speed_preset: 'balanced',
+  autoapply_field_delay_ms: 40,
+  autoapply_pre_submit_delay_ms: 150,
+  autoapply_next_vacancy_delay_ms: 400,
+  autoapply_page_timeout_ms: 12000,
+  autoapply_require_zero_unknown_fields: true,
 };
 
 export async function getSetting(key) {
@@ -107,9 +119,120 @@ export async function getOrCreateByName(table, name, extra = {}) {
   });
 }
 
+export async function isUrlBlacklisted(url) {
+  const exact = String(url || '');
+  if (!exact) return false;
+  return Boolean(await db.vacancy_blacklist.where('url').equals(exact).first());
+}
+
+export async function addVacanciesToBlacklist(items = []) {
+  const ts = nowIso();
+  let added = 0;
+  await db.transaction('rw', db.vacancy_blacklist, async () => {
+    for (const item of items) {
+      const exactUrl = String(item?.url || '');
+      if (!exactUrl) continue;
+      const existing = await db.vacancy_blacklist.where('url').equals(exactUrl).first();
+      if (existing) continue;
+      await db.vacancy_blacklist.add({
+        id: newId(),
+        url: exactUrl,
+        title: item.title ? String(item.title).slice(0, 255) : null,
+        source_host: item.source_host ? String(item.source_host).slice(0, 255) : null,
+        created_at: ts,
+      });
+      added++;
+    }
+  });
+  return added;
+}
+
+export async function removeBlacklistEntry(id) {
+  await db.vacancy_blacklist.delete(id);
+}
+
+export async function removeBlacklistByUrl(url) {
+  const exact = String(url || '');
+  if (!exact) return false;
+  const existing = await db.vacancy_blacklist.where('url').equals(exact).first();
+  if (!existing) return false;
+  await db.vacancy_blacklist.delete(existing.id);
+  return true;
+}
+
+export async function clearVacancyBlacklist() {
+  await db.vacancy_blacklist.clear();
+}
+
+export async function deleteVacanciesBulk(vacancyIds = [], { blacklist = true, deleteDrafts = true } = {}) {
+  const uniqueIds = [...new Set((vacancyIds || []).filter(Boolean))];
+  let deleted = 0;
+  let blacklisted = 0;
+  const skippedApplied = [];
+
+  await db.transaction('rw', [db.local_vacancies, db.applications, db.match_results, db.cover_letters, db.vacancy_blacklist], async () => {
+    const ts = nowIso();
+    for (const vacancyId of uniqueIds) {
+      const vac = await db.local_vacancies.get(vacancyId);
+      if (!vac) continue;
+
+      const apps = await db.applications.where('vacancy_id').equals(vacancyId).toArray();
+      const nonDrafts = apps.filter((a) => a.status !== 'Draft');
+      if (nonDrafts.length > 0) {
+        skippedApplied.push(vacancyId);
+        continue;
+      }
+
+      if (apps.length > 0) {
+        if (!deleteDrafts) {
+          skippedApplied.push(vacancyId);
+          continue;
+        }
+        for (const draftApp of apps) {
+          await db.applications.delete(draftApp.id);
+        }
+      }
+
+      if (blacklist && vac.url) {
+        const already = await db.vacancy_blacklist.where('url').equals(vac.url).first();
+        if (!already) {
+          let host = vac.source_host || null;
+          if (!host) {
+            try { host = new URL(vac.url).hostname; } catch {}
+          }
+          await db.vacancy_blacklist.add({
+            id: newId(),
+            url: vac.url,
+            title: vac.full_position_name ? String(vac.full_position_name).slice(0, 255) : null,
+            source_host: host ? String(host).slice(0, 255) : null,
+            created_at: ts,
+          });
+          blacklisted++;
+        }
+      }
+
+      await db.match_results.where('vacancy_id').equals(vacancyId).delete();
+      await db.cover_letters.where('vacancy_id').equals(vacancyId).modify({ vacancy_id: null });
+      await db.local_vacancies.delete(vacancyId);
+      deleted++;
+    }
+  });
+
+  return { deleted, blacklisted, skippedApplied };
+}
+
 export async function saveVacancy(data, { source = 'manual' } = {}) {
   const now = nowIso();
-  return db.transaction('rw', db.local_vacancies, async () => {
+  return db.transaction('rw', [db.local_vacancies, db.vacancy_blacklist], async () => {
+      const effectiveSource = data.source || source;
+      const blacklistedRow = data.url ? await db.vacancy_blacklist.where('url').equals(data.url).first() : null;
+      if (blacklistedRow) {
+        if (effectiveSource === 'auto') {
+          return null;
+        }
+        await db.vacancy_blacklist.delete(blacklistedRow.id);
+      }
+
       if (data.id) {
         const existingById = await db.local_vacancies.get(data.id);
         const existingByUrl = await db.local_vacancies.where('url').equals(data.url).first();
@@ -130,7 +253,7 @@ export async function saveVacancy(data, { source = 'manual' } = {}) {
         }
         const record = {
           skill_ids: [], status: 'complete', posted_at: null, ...data,
-          id: data.id, source: data.source || source, sync_level: 'none',
+          id: data.id, source: effectiveSource, sync_level: 'none',
           created_at: data.created_at || now, updated_at: now,
         };
         await db.local_vacancies.add(record);
@@ -151,7 +274,7 @@ export async function saveVacancy(data, { source = 'manual' } = {}) {
       }
       const record = {
         skill_ids: [], status: 'complete', posted_at: null, ...data,
-        id: newId(), source, sync_level: 'none', created_at: now, updated_at: now,
+        id: newId(), source: effectiveSource, sync_level: 'none', created_at: now, updated_at: now,
       };
       await db.local_vacancies.add(record);
       return record.id;
@@ -284,6 +407,45 @@ export async function createApplication({ profile_id, vacancy_id, resume_id = nu
 
 export async function setApplicationStatus(id, status) {
   await db.applications.update(id, { status, status_changed_at: nowIso() });
+}
+
+export async function deleteApplication(id) {
+  await db.applications.delete(id);
+}
+
+export async function clearDraftApplications(profileId = null, { deleteDraftCoverLetters = false } = {}) {
+  let deletedApplications = 0;
+  let deletedCoverLetters = 0;
+
+  await db.transaction('rw', [db.applications, db.cover_letters], async () => {
+    const allApps = await db.applications.toArray();
+    const drafts = allApps.filter((a) => a.status === 'Draft' && (!profileId || a.profile_id === profileId));
+    if (!drafts.length) return;
+
+    const draftIds = new Set(drafts.map((d) => d.id));
+    const candidateCoverLetterIds = [...new Set(drafts.map((d) => d.cover_letter_id).filter(Boolean))];
+
+    for (const d of drafts) {
+      await db.applications.delete(d.id);
+      deletedApplications++;
+    }
+
+    if (deleteDraftCoverLetters && candidateCoverLetterIds.length > 0) {
+      const remainingApps = allApps.filter((a) => !draftIds.has(a.id));
+      const stillUsedCoverIds = new Set(remainingApps.map((a) => a.cover_letter_id).filter(Boolean));
+      for (const clId of candidateCoverLetterIds) {
+        if (!stillUsedCoverIds.has(clId)) {
+          const exists = await db.cover_letters.get(clId);
+          if (exists) {
+            await db.cover_letters.delete(clId);
+            deletedCoverLetters++;
+          }
+        }
+      }
+    }
+  });
+
+  return { deletedApplications, deletedCoverLetters };
 }
 
 // ---- selector cache with rollback (US 2.1, 2.2) -----------------------------

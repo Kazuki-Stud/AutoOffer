@@ -10,7 +10,9 @@ import ErrorBoundary from '../src/components/ErrorBoundary.vue';
 import VacancyDetailPage from '../src/pages/VacancyDetailPage.vue';
 import ApplicationsPage from '../src/pages/ApplicationsPage.vue';
 import ReviewApplyPage from '../src/pages/ReviewApplyPage.vue';
+import SettingsPage from '../src/pages/SettingsPage.vue';
 import VacanciesPage from '../src/pages/VacanciesPage.vue';
+import { saveVacancy } from '../../extension/database/repository.js';
 import { analyzeVacancyAndResume } from '../src/services/vacancyAnalyzer.js';
 import { useAppStore } from '../src/stores/appStore.js';
 
@@ -553,5 +555,190 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         await skillInput.trigger('keydown', { key: 'Enter' });
         expect(wrapper.find('.active-filter-chip').text()).toContain('+ Java | Vue');
         expect(wrapper.findAll('.vacancy-item')).toHaveLength(3);
+    });
+
+    it('VacanciesPage supports multi-select, invert selection, and bulk delete with exact URL blacklist', async () => {
+        const router = createRouter({
+            history: createMemoryHistory(),
+            routes: [
+                { path: '/vacancies', component: VacanciesPage },
+                { path: '/jobs', component: { template: '<div />' } },
+                { path: '/settings', component: { template: '<div />' } },
+            ],
+        });
+        await router.push('/vacancies');
+        await router.isReady();
+
+        const store = useAppStore();
+        await store.saveManualVacancy({
+            full_position_name: 'Good Backend Role',
+            url: 'https://indeed.com/viewjob?jk=good1&ref=a',
+            description: 'Keep this one',
+        });
+        await store.saveManualVacancy({
+            full_position_name: 'Irrelevant Sales Role',
+            url: 'https://indeed.com/viewjob?jk=bad1&ref=a',
+            description: 'Delete and blacklist',
+        });
+
+        const wrapper = mount(VacanciesPage, { global: { plugins: [router] } });
+        expect(wrapper.findAll('.vacancy-item')).toHaveLength(2);
+
+        const checkboxes = wrapper.findAll('.vacancy-select-checkbox');
+        await checkboxes[1].setValue(true);
+        expect(wrapper.find('.bulk-action-bar').text()).toContain('1 selected');
+
+        // Invert selection -> now first card is selected
+        const invertBtn = wrapper.findAll('button').find((b) => b.text() === 'Invert Selection');
+        await invertBtn.trigger('click');
+        expect(wrapper.find('.bulk-action-bar').text()).toContain('1 selected');
+
+        // Invert back to Irrelevant Sales Role and bulk delete + blacklist
+        await invertBtn.trigger('click');
+        const delSelBtn = wrapper.find('.bulk-action-bar').findAll('button').find((b) => b.text() === 'Delete Selected');
+        await delSelBtn.trigger('click');
+        const confirmDelBtn = wrapper.findAll('.ao-modal-footer button').find((b) => b.text() === 'Delete Selected');
+        await confirmDelBtn.trigger('click');
+
+        await vi.waitFor(() => {
+            expect(wrapper.findAll('.vacancy-item')).toHaveLength(1);
+        });
+        expect(wrapper.text()).toContain('Good Backend Role');
+        expect(store.blacklist).toHaveLength(1);
+        expect(store.blacklist[0].url).toBe('https://indeed.com/viewjob?jk=bad1&ref=a');
+
+        // Auto scraping exact blacklisted URL is skipped
+        const skippedAuto = await saveVacancy({
+            source_host: 'indeed.com',
+            full_position_name: 'Irrelevant Sales Role',
+            url: 'https://indeed.com/viewjob?jk=bad1&ref=a',
+            description: 'Scraped again',
+        }, { source: 'auto' });
+        expect(skippedAuto).toBeNull();
+
+        // Character-for-character matching: different query param is NOT blocked
+        const differentQueryId = await saveVacancy({
+            source_host: 'indeed.com',
+            full_position_name: 'Different Query Variant',
+            url: 'https://indeed.com/viewjob?jk=bad1&ref=b',
+            description: 'Different exact URL',
+        }, { source: 'auto' });
+        expect(differentQueryId).toBeTruthy();
+
+        // Manual re-add of exact blacklisted URL removes it from blacklist and reports unblacklisted: true
+        const manualRes = await store.saveManualVacancy({
+            full_position_name: 'Manually Restored Role',
+            url: 'https://indeed.com/viewjob?jk=bad1&ref=a',
+            description: 'Restored manually',
+        });
+        expect(manualRes.unblacklisted).toBe(true);
+        expect(store.blacklist).toHaveLength(0);
+    });
+
+    it('ApplicationsPage deletes any row and clears Draft applications', async () => {
+        const store = useAppStore();
+        await store.loadProfiles();
+        const profId = store.activeProfile.profile_id;
+
+        const v1 = '00000000-0000-4000-8000-000000000911';
+        const v2 = '00000000-0000-4000-8000-000000000912';
+        await db.local_vacancies.bulkPut([
+            {
+                id: v1,
+                source_host: 'indeed.com',
+                full_position_name: 'Draft Vacancy',
+                url: 'https://indeed.com/v1',
+                sync_level: 'none',
+                source: 'manual',
+                status: 'new',
+                skill_ids: [],
+                created_at: '2026-11-24T10:00:00.000Z',
+                updated_at: '2026-11-24T10:00:00.000Z',
+            },
+            {
+                id: v2,
+                source_host: 'indeed.com',
+                full_position_name: 'Applied Vacancy',
+                url: 'https://indeed.com/v2',
+                sync_level: 'none',
+                source: 'manual',
+                status: 'new',
+                skill_ids: [],
+                created_at: '2026-11-24T10:00:00.000Z',
+                updated_at: '2026-11-24T10:00:00.000Z',
+            },
+        ]);
+        await db.applications.bulkPut([
+            {
+                id: '00000000-0000-4000-8000-000000000921',
+                profile_id: profId,
+                vacancy_id: v1,
+                status: 'Draft',
+                applied_at: '2026-11-24T10:00:00.000Z',
+                status_changed_at: '2026-11-24T10:00:00.000Z',
+            },
+            {
+                id: '00000000-0000-4000-8000-000000000922',
+                profile_id: profId,
+                vacancy_id: v2,
+                status: 'Applied',
+                applied_at: '2026-11-24T10:00:00.000Z',
+                status_changed_at: '2026-11-24T10:00:00.000Z',
+            },
+        ]);
+        await store.refreshDisplay();
+
+        const wrapper = mount(ApplicationsPage);
+        expect(wrapper.findAll('tbody tr')).toHaveLength(2);
+        expect(wrapper.text()).toContain('Clear Drafts (1)');
+
+        const clearBtn = wrapper.findAll('button').find((b) => b.text().includes('Clear Drafts'));
+        await clearBtn.trigger('click');
+        const confirmClear = wrapper.find('.ao-modal-footer .primary-btn');
+        await confirmClear.trigger('click');
+
+        await vi.waitFor(() => {
+            expect(wrapper.findAll('tbody tr')).toHaveLength(1);
+        });
+        expect(wrapper.text()).toContain('Applied Vacancy');
+
+        const origConfirm = window.confirm;
+        window.confirm = () => true;
+        try {
+            await wrapper.find('tbody tr button').trigger('click');
+            await vi.waitFor(() => {
+                expect(wrapper.findAll('tbody tr')).toHaveLength(0);
+            });
+        } finally {
+            window.confirm = origConfirm;
+        }
+    });
+
+    it('SettingsPage updates AutoApply timing presets and manages Vacancy URL Blacklist', async () => {
+        const store = useAppStore();
+        await store.loadSettings();
+        await store.loadBlacklist();
+
+        const wrapper = mount(SettingsPage);
+        await wrapper.find('#aa-set-preset').setValue('greedy');
+        await vi.waitFor(() => {
+            expect(store.settings.autoapply_speed_preset).toBe('greedy');
+            expect(store.settings.autoapply_field_delay_ms).toBe(0);
+        });
+
+        await wrapper.find('input[aria-label="URL to blacklist"]').setValue('https://example.com/jobs/skip-me');
+        const blockBtn = wrapper.findAll('button').find((b) => b.text() === 'Block URL');
+        await blockBtn.trigger('click');
+
+        await vi.waitFor(() => {
+            expect(store.blacklist).toHaveLength(1);
+        });
+        expect(wrapper.text()).toContain('https://example.com/jobs/skip-me');
+
+        const unblockBtn = wrapper.findAll('.blacklist-row button').find((b) => b.text() === 'Unblock');
+        await unblockBtn.trigger('click');
+        await vi.waitFor(() => {
+            expect(store.blacklist).toHaveLength(0);
+        });
     });
 });

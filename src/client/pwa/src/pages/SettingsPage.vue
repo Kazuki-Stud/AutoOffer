@@ -192,8 +192,125 @@
                 aria-hidden="true"
                 @change="onImportBackup"
                 />
+                <button type="button" class="clear-button" @click="clearDraftsFromSettings">Clear Draft Applications</button>
                 <button type="button" class="clear-button" @click="clearStored">Clear Stored Vacancies</button>
                 <span class="sync-status-indicator" :class="store.syncStatusType">{{ store.syncStatusText }}</span>
+            </div>
+        </div>
+
+        <div class="pwa-card">
+            <div class="card-header-bar">
+                <h2>AutoApply Timing &amp; Greediness</h2>
+                <span class="tag-status">{{ store.settings.autoapply_speed_preset }}</span>
+            </div>
+            <p class="status-msg ao-hint-text">
+                Form readiness and submission confirmation are event-driven (DOM MutationObserver &amp; browser navigation events). These timings control field pacing and safety timeouts.
+            </p>
+            <div class="sync-form-grid">
+                <div class="form-field">
+                    <label for="aa-set-preset">Speed Preset</label>
+                    <select
+                        id="aa-set-preset"
+                        :value="store.settings.autoapply_speed_preset"
+                        class="form-select"
+                        @change="onSpeedPresetChange($event.target.value)"
+                    >
+                        <option value="greedy">Greedy / Instant (0ms delays)</option>
+                        <option value="balanced">Balanced (Recommended)</option>
+                        <option value="careful">Careful (Slow SPAs)</option>
+                        <option value="custom">Custom</option>
+                    </select>
+                </div>
+                <div class="form-field">
+                    <label for="aa-set-field-delay">Between-Field Delay (ms)</label>
+                    <input
+                        id="aa-set-field-delay"
+                        type="number"
+                        min="0"
+                        max="5000"
+                        :value="store.settings.autoapply_field_delay_ms"
+                        @change="onTimingNumberChange('autoapply_field_delay_ms', $event.target.value, 0, 5000)"
+                    />
+                </div>
+                <div class="form-field">
+                    <label for="aa-set-presub-delay">Pre-Submit Settle Delay (ms)</label>
+                    <input
+                        id="aa-set-presub-delay"
+                        type="number"
+                        min="0"
+                        max="5000"
+                        :value="store.settings.autoapply_pre_submit_delay_ms"
+                        @change="onTimingNumberChange('autoapply_pre_submit_delay_ms', $event.target.value, 0, 5000)"
+                    />
+                </div>
+                <div class="form-field">
+                    <label for="aa-set-next-delay">Next Vacancy Swap Delay (ms)</label>
+                    <input
+                        id="aa-set-next-delay"
+                        type="number"
+                        min="0"
+                        max="15000"
+                        :value="store.settings.autoapply_next_vacancy_delay_ms"
+                        @change="onTimingNumberChange('autoapply_next_vacancy_delay_ms', $event.target.value, 0, 15000)"
+                    />
+                </div>
+                <div class="form-field">
+                    <label for="aa-set-timeout">Event Wait Timeout (ms)</label>
+                    <input
+                        id="aa-set-timeout"
+                        type="number"
+                        min="2000"
+                        max="60000"
+                        :value="store.settings.autoapply_page_timeout_ms"
+                        @change="onTimingNumberChange('autoapply_page_timeout_ms', $event.target.value, 2000, 60000)"
+                    />
+                </div>
+                <div class="form-field">
+                    <label>Unknown Fields Guard</label>
+                    <label class="inline-check">
+                        <input
+                            type="checkbox"
+                            :checked="store.settings.autoapply_require_zero_unknown_fields"
+                            @change="store.updateSetting('autoapply_require_zero_unknown_fields', $event.target.checked)"
+                        />
+                        <span>Require 0 unknown fields for auto-submit</span>
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <div class="pwa-card">
+            <div class="card-header-bar">
+                <h2>Vacancy URL Blacklist (Exact Match)</h2>
+                <span class="tag-status">{{ store.blacklist.length }} blocked</span>
+            </div>
+            <p class="status-msg ao-hint-text">
+                Automated scraping skips any vacancy whose URL matches an entry here character-for-character. Manually adding a URL removes it from this blacklist.
+            </p>
+            <div class="blacklist-toolbar">
+                <div class="search-input-wrap">
+                    <input v-model="blacklistSearch" type="text" aria-label="Filter blacklisted URLs" placeholder="Filter blocked URLs or titles..." />
+                </div>
+                <div class="blacklist-add-row">
+                    <input v-model="newBlacklistUrl" type="url" aria-label="URL to blacklist" placeholder="https://example.com/jobs/123" />
+                    <button type="button" class="secondary-btn" @click="addManualBlacklist">Block URL</button>
+                    <button v-if="store.blacklist.length" type="button" class="clear-button" @click="clearBlacklist">Clear Blacklist</button>
+                </div>
+            </div>
+            <div v-if="!filteredBlacklist.length" class="status-msg ao-section-spaced">
+                {{ store.blacklist.length ? 'No blacklisted URLs match your filter.' : 'No blacklisted vacancy URLs.' }}
+            </div>
+            <div v-else class="blacklist-list ao-section-spaced">
+                <div v-for="entry in filteredBlacklist" :key="entry.id" class="blacklist-row">
+                    <div class="blacklist-info">
+                        <strong v-if="entry.title">{{ entry.title }}</strong>
+                        <div class="blacklist-url">{{ entry.url }}</div>
+                        <div class="job-row-meta">Blocked {{ formatDate(entry.created_at) }}</div>
+                    </div>
+                    <button type="button" class="secondary-btn btn-xs" @click="store.removeBlacklistItem(entry.id)">
+                        Unblock
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -203,6 +320,7 @@
 
 <script setup>
 import { computed, reactive, ref } from 'vue';
+import { SPEED_PRESET_TIMINGS } from '../../../extension/database/repository.js';
 import HotwordsChart from '../components/HotwordsChart.vue';
 import { useDeviceInfo } from '../composables/useDeviceInfo.js';
 import { AI_MODEL_PRESETS } from '../models/constants.js';
@@ -328,6 +446,64 @@ async function syncData() {
     } finally {
         syncing.value = false;
     }
+}
+
+const blacklistSearch = ref('');
+const newBlacklistUrl = ref('');
+
+const filteredBlacklist = computed(() => {
+    const q = blacklistSearch.value.trim().toLowerCase();
+    if (!q) return store.blacklist;
+    return store.blacklist.filter((b) => `${b.url || ''} ${b.title || ''}`.toLowerCase().includes(q));
+});
+
+async function onSpeedPresetChange(preset) {
+    await store.updateSetting('autoapply_speed_preset', preset);
+    const vals = SPEED_PRESET_TIMINGS[preset];
+    if (vals) {
+        await store.updateSetting('autoapply_field_delay_ms', vals.fieldDelayMs);
+        await store.updateSetting('autoapply_pre_submit_delay_ms', vals.preSubmitDelayMs);
+        await store.updateSetting('autoapply_next_vacancy_delay_ms', vals.nextVacancyDelayMs);
+        await store.updateSetting('autoapply_page_timeout_ms', vals.pageTimeoutMs);
+    }
+    store.notify(`AutoApply speed preset set to ${preset}.`, 'success');
+}
+
+async function onTimingNumberChange(key, raw, min, max) {
+    const n = Math.round(Number(raw));
+    if (!Number.isInteger(n) || n < min || n > max) {
+        store.notify(`Value must be an integer between ${min} and ${max}.`, 'error');
+        return;
+    }
+    await store.updateSetting('autoapply_speed_preset', 'custom');
+    await store.updateSetting(key, n);
+}
+
+async function addManualBlacklist() {
+    const url = newBlacklistUrl.value.trim();
+    if (!isSafeHttpUrl(url)) {
+        store.notify('Enter a valid http(s) URL to blacklist.', 'error');
+        return;
+    }
+    let host = null;
+    try { host = new URL(url).hostname; } catch {}
+    const added = await store.addBlacklistUrls([{ url, source_host: host }]);
+    newBlacklistUrl.value = '';
+    store.notify(added ? 'URL added to exact blacklist.' : 'URL is already blacklisted.', 'info');
+}
+
+async function clearBlacklist() {
+    if (!confirm(`Unblock all ${store.blacklist.length} blacklisted URLs?`)) return;
+    await store.clearAllBlacklist();
+    store.notify('Vacancy blacklist cleared.', 'info');
+}
+
+async function clearDraftsFromSettings() {
+    if (!confirm('Delete all Draft applications for the active profile?')) return;
+    const includeLetters = confirm('Also delete saved draft cover letters linked exclusively to those drafts?');
+    const profId = store.activeProfile?.profile_id || store.activeProfileId || null;
+    const res = await store.clearDrafts({ profileId: profId, deleteDraftCoverLetters: includeLetters });
+    store.notify(`Cleared ${res?.deletedApplications ?? 0} draft application(s).`, 'info');
 }
 
 async function clearStored() {

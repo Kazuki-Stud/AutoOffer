@@ -468,6 +468,12 @@ function querySelectorSafe(sel) {
     }
   }
 
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function settleFrame() {
+    return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+  }
+
   function setNativeInputValue(el, value) {
     const proto = el.tagName === 'TEXTAREA'
     ? window.HTMLTextAreaElement.prototype
@@ -479,18 +485,21 @@ function querySelectorSafe(sel) {
     else el.value = value;
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
+    el.dispatchEvent(new Event('blur', { bubbles: true }));
     el.style.outline = '2px solid #2563eb';
     el.style.outlineOffset = '2px';
     el.setAttribute('data-ao-filled', 'true');
     el.removeAttribute('data-ao-unmapped');
+    el.removeAttribute('data-ao-missing-required');
   }
 
   function clearAutofillHighlights() {
-    document.querySelectorAll('[data-ao-filled], [data-ao-unmapped]').forEach((el) => {
+    document.querySelectorAll('[data-ao-filled], [data-ao-unmapped], [data-ao-missing-required]').forEach((el) => {
         el.style.outline = '';
         el.style.outlineOffset = '';
         el.removeAttribute('data-ao-filled');
         el.removeAttribute('data-ao-unmapped');
+        el.removeAttribute('data-ao-missing-required');
     });
   }
 
@@ -507,10 +516,25 @@ function querySelectorSafe(sel) {
     return false;
   }
 
+  function getAssociatedLabelEl(el) {
+    if (!el) return null;
+    if (el.id) {
+      try {
+        const forLabel = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+        if (forLabel) return forLabel;
+      } catch {}
+    }
+    return el.closest('label');
+  }
+
+  function getAssociatedLabelText(el) {
+    const lbl = getAssociatedLabelEl(el);
+    return lbl?.textContent?.replace(/\s+/g, ' ').trim() || '';
+  }
+
   function getFieldDescriptor(el) {
-    const labelEl = el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : el.closest('label');
     return (
-      labelEl?.textContent?.trim() ||
+      getAssociatedLabelText(el) ||
       el.getAttribute('aria-label') ||
       el.placeholder ||
       el.name ||
@@ -520,13 +544,236 @@ function querySelectorSafe(sel) {
     );
   }
 
+  function isFieldRequired(el) {
+    if (!el) return false;
+    if (el.required || el.getAttribute('aria-required') === 'true') return true;
+    const labelText = getAssociatedLabelText(el);
+    const aria = el.getAttribute('aria-label') || '';
+    const ph = el.placeholder || '';
+    if (/\*|\brequired\b/i.test(`${labelText} ${aria} ${ph}`)) return true;
+
+    const group = el.closest('[class*="field" i], [class*="form-group" i], fieldset, li, tr');
+    if (group) {
+      const controls = group.querySelectorAll('input:not([type="hidden"]), textarea, select');
+      if (controls.length <= 2) {
+        const lbl = group.querySelector('label, [class*="label" i]');
+        if (lbl && /\*|\brequired\b/i.test(lbl.textContent || '')) return true;
+      }
+      if (group.getAttribute('aria-required') === 'true' || /\brequired\b/i.test(group.className || '')) {
+        return controls.length === 1;
+      }
+    }
+    return false;
+  }
+
+  function isControlPopulated(el) {
+    if (!el) return false;
+    const tag = el.tagName.toUpperCase();
+    const type = (el.type || '').toLowerCase();
+    if (type === 'file') return Boolean(el.files && el.files.length > 0);
+    if (type === 'checkbox') return Boolean(el.checked);
+    if (type === 'radio') {
+      if (!el.name) return Boolean(el.checked);
+      try {
+        const group = document.querySelectorAll(`input[type="radio"][name="${CSS.escape(el.name)}"]`);
+        return Array.from(group).some((r) => r.checked);
+      } catch {
+        return Boolean(el.checked);
+      }
+    }
+    if (tag === 'SELECT') return Boolean(el.value && String(el.value).trim().length > 0);
+    return Boolean(el.value && String(el.value).trim().length > 0);
+  }
+
+  function derivePickerSelector(el) {
+    if (!el || el === document.body || el === document.documentElement) return '';
+    const tag = el.tagName.toLowerCase();
+    if (el.id && !/[0-9]{4,}/.test(el.id)) {
+      const idSel = '#' + CSS.escape(el.id);
+      try {
+        if (document.querySelectorAll(idSel).length === 1) return idSel;
+      } catch {}
+    }
+    for (const attr of ['data-testid', 'data-qa', 'data-automation', 'name', 'aria-label']) {
+      const val = el.getAttribute(attr);
+      if (val && val.trim().length > 0 && val.length <= 120) {
+        const escVal = val.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+        const sel = `${tag}[${attr}="${escVal}"]`;
+        try {
+          if (document.querySelectorAll(sel).length === 1) return sel;
+        } catch {}
+      }
+    }
+    if (tag === 'input' && el.type) {
+      const ph = el.getAttribute('placeholder');
+      if (ph && ph.length <= 80) {
+        const escPh = ph.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+        const sel = `input[type="${el.type}"][placeholder="${escPh}"]`;
+        try {
+          if (document.querySelectorAll(sel).length === 1) return sel;
+        } catch {}
+      }
+    }
+    const base = deriveOptimalSelector(el, document.body);
+    try {
+      if (base && document.querySelectorAll(base).length === 1) return base;
+    } catch {}
+    const parts = [];
+    let cur = el;
+    while (cur && cur !== document.body && parts.length < 4) {
+      let part = cur.tagName.toLowerCase();
+      if (cur.id && !/[0-9]{4,}/.test(cur.id)) {
+        parts.unshift('#' + CSS.escape(cur.id));
+        break;
+      }
+      const cls = Array.from(cur.classList).find((c) => !/^css-[a-z0-9]+/i.test(c) && !/active|hover|focus/i.test(c));
+      if (cls) part += '.' + CSS.escape(cls);
+      else if (cur.parentElement) {
+        const sibs = Array.from(cur.parentElement.children).filter((s) => s.tagName === cur.tagName);
+        if (sibs.length > 1) part += `:nth-of-type(${sibs.indexOf(cur) + 1})`;
+      }
+      parts.unshift(part);
+      cur = cur.parentElement;
+    }
+    return parts.join(' > ') || base || tag;
+  }
+
+  function buildUnknownFieldMetadata(el) {
+    return {
+      descriptor: getFieldDescriptor(el),
+      tag: el.tagName.toLowerCase(),
+      type: (el.type || '').toLowerCase(),
+      name: el.name || '',
+      id: el.id || '',
+      placeholder: el.placeholder || '',
+      ariaLabel: el.getAttribute('aria-label') || '',
+      labelText: getAssociatedLabelText(el),
+      required: isFieldRequired(el),
+      suggestedSelector: derivePickerSelector(el),
+    };
+  }
+
+  let activePickerCleanup = null;
+
+  function startSelectorPicker({ platformId, hostname, elementTypeId, fieldLabel }) {
+    if (activePickerCleanup) activePickerCleanup();
+
+    const hud = document.createElement('div');
+    hud.id = 'ao-selector-picker-hud';
+    hud.style.cssText = [
+      'position:fixed', 'top:14px', 'left:50%', 'transform:translateX(-50%)',
+      'z-index:2147483647', 'background:#0f172a', 'color:#f8fafc',
+      'border:2px solid #3b82f6', 'border-radius:10px', 'padding:10px 14px',
+      'box-shadow:0 12px 30px rgba(0,0,0,0.45)',
+      'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',
+      'font-size:13px', 'display:flex', 'align-items:center', 'gap:10px',
+    ].join(';');
+
+    const hudText = document.createElement('span');
+    hudText.textContent = `AutoOffer Picker: Click target for "${fieldLabel || 'Selector'}" (Esc to cancel)`;
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.style.cssText = 'background:transparent;color:#cbd5e1;border:1px solid #475569;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer;';
+    hud.append(hudText, cancelBtn);
+
+    const highlight = document.createElement('div');
+    highlight.id = 'ao-selector-picker-highlight';
+    highlight.style.cssText = [
+      'position:fixed', 'pointer-events:none', 'z-index:2147483646',
+      'border:2px solid #3b82f6', 'background:rgba(59,130,246,0.16)',
+      'border-radius:4px', 'display:none', 'box-sizing:border-box',
+    ].join(';');
+
+    document.body.append(highlight, hud);
+
+    let lastHovered = null;
+
+    function updateHighlight(target) {
+      if (!target || target === document.body || target === document.documentElement || hud.contains(target)) {
+        highlight.style.display = 'none';
+        lastHovered = null;
+        return;
+      }
+      lastHovered = target;
+      const r = target.getBoundingClientRect();
+      highlight.style.display = 'block';
+      highlight.style.left = `${r.left}px`;
+      highlight.style.top = `${r.top}px`;
+      highlight.style.width = `${r.width}px`;
+      highlight.style.height = `${r.height}px`;
+    }
+
+    function cleanup() {
+      window.removeEventListener('mousemove', onMouseMove, true);
+      window.removeEventListener('click', onClick, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+      highlight.remove();
+      hud.remove();
+      activePickerCleanup = null;
+    }
+
+    function onMouseMove(e) {
+      updateHighlight(e.target);
+    }
+
+    function onKeyDown(e) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        cleanup();
+      }
+    }
+
+    function onClick(e) {
+      if (hud.contains(e.target)) {
+        if (e.target === cancelBtn) cleanup();
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+
+      const target = lastHovered || e.target;
+      const selectorString = derivePickerSelector(target);
+      window.removeEventListener('mousemove', onMouseMove, true);
+      window.removeEventListener('click', onClick, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+
+      hud.style.borderColor = '#10b981';
+      hudText.textContent = `Saved: ${selectorString}`;
+      cancelBtn.style.display = 'none';
+
+      chrome.runtime.sendMessage({
+        action: 'selector_picked',
+        platformId,
+        hostname,
+        elementTypeId,
+        fieldLabel,
+        selectorString,
+      });
+
+      setTimeout(() => {
+        highlight.remove();
+        hud.remove();
+        activePickerCleanup = null;
+      }, 1300);
+    }
+
+    cancelBtn.addEventListener('click', () => cleanup());
+    window.addEventListener('mousemove', onMouseMove, true);
+    window.addEventListener('click', onClick, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    activePickerCleanup = cleanup;
+  }
+
   function findInputByKeywords(keywords, excludeSet = null) {
     const inputs = Array.from(document.querySelectorAll('input:not([type="hidden"]):not([type="file"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]), textarea'));
     for (const el of inputs) {
       if (excludeSet?.has(el)) continue;
       if (el.closest('#ao-autofill-banner')) continue;
       if (!isElementVisible(el) || el.disabled || el.readOnly) continue;
-      const labelEl = el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : el.closest('label');
+      const labelEl = getAssociatedLabelEl(el);
       const haystack = [
         el.name, el.id, el.placeholder, el.getAttribute('aria-label'),
         el.getAttribute('autocomplete'), labelEl?.textContent
@@ -553,20 +800,174 @@ function querySelectorSafe(sel) {
       fileInput.style.outlineOffset = '2px';
       fileInput.setAttribute('data-ao-filled', 'true');
       fileInput.removeAttribute('data-ao-unmapped');
+      fileInput.removeAttribute('data-ao-missing-required');
       return true;
     } catch {
       return false;
     }
   }
 
-  function renderAutofillBanner({ filled, unmapped, selectors, context, filledElements }) {
+  function waitForApplicationForm({ selectors = {}, timeoutMs = 12000 } = {}) {
+    const hasReadyControl = () => {
+      if (detectCaptcha(selectors.captcha)) return { ready: true, captchaDetected: true };
+      const probeSelectors = [
+        selectors.form_first_name,
+        selectors.form_email,
+        selectors.form_resume_upload,
+        selectors.form_submit,
+      ].filter(Boolean);
+      for (const s of probeSelectors) {
+        const el = querySelectorSafe(s);
+        if (el && isElementVisible(el)) return { ready: true, captchaDetected: false };
+      }
+      const inputs = document.querySelectorAll(
+        'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="search"]), textarea, select, input[type="file"]'
+      );
+      for (const el of inputs) {
+        if (!el.closest('#ao-autofill-banner') && isElementVisible(el) && !el.disabled) {
+          return { ready: true, captchaDetected: false };
+        }
+      }
+      return null;
+    };
+
+    const immediate = hasReadyControl();
+    if (immediate) return Promise.resolve(immediate);
+
+    return new Promise((resolve) => {
+      let settled = false;
+      let timer = null;
+      const observer = new MutationObserver(() => {
+        if (settled) return;
+        const found = hasReadyControl();
+        if (found) {
+          settled = true;
+          clearTimeout(timer);
+          observer.disconnect();
+          resolve(found);
+        }
+      });
+      if (document.body) {
+        observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+      }
+      timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        observer.disconnect();
+        resolve({ ready: false, captchaDetected: detectCaptcha(selectors.captcha) });
+      }, Math.max(1000, Number(timeoutMs) || 12000));
+    });
+  }
+
+  function findSubmitButton(selectors, filledElements) {
+    if (selectors?.form_submit) {
+      const explicit = querySelectorSafe(selectors.form_submit);
+      if (explicit && isElementVisible(explicit) && !explicit.disabled) return explicit;
+    }
+    const firstFilled = Array.from(filledElements || [])[0];
+    const formSubmit = firstFilled?.form?.querySelector('button[type="submit"], input[type="submit"]');
+    if (formSubmit && isElementVisible(formSubmit) && !formSubmit.disabled) return formSubmit;
+
+    const candidates = document.querySelectorAll('button[type="submit"], input[type="submit"], button');
+    for (const btn of candidates) {
+      if (btn.closest('#ao-autofill-banner')) continue;
+      if (!isElementVisible(btn) || btn.disabled) continue;
+      const txt = (btn.textContent || btn.value || '').trim();
+      if (btn.type === 'submit' || /\b(?:submit|apply|send application|finish)\b/i.test(txt)) {
+        return btn;
+      }
+    }
+    return null;
+  }
+
+  function submitApplicationForm({ selectors = {}, timeoutMs = 10000 } = {}) {
+    const submitEl = findSubmitButton(selectors, document.querySelectorAll('[data-ao-filled="true"]'));
+    if (!submitEl) {
+      return Promise.resolve({
+        submitted: false,
+        confirmed: false,
+        uncertainSubmit: true,
+        error: 'Submit button not found on page.',
+      });
+    }
+
+    const startUrl = window.location.href;
+    const formEl = submitEl.form || submitEl.closest('form');
+
+    return new Promise((resolve) => {
+      let settled = false;
+      let timer = null;
+
+      function finish(confirmed, reason) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        observer.disconnect();
+        window.removeEventListener('beforeunload', onUnload);
+        window.removeEventListener('pagehide', onUnload);
+        window.removeEventListener('popstate', onUrlMaybeChanged);
+        resolve({ submitted: true, confirmed, uncertainSubmit: !confirmed, reason });
+      }
+
+      function onUnload() {
+        finish(true, 'navigation');
+      }
+
+      function onUrlMaybeChanged() {
+        if (window.location.href !== startUrl) finish(true, 'url_changed');
+      }
+
+      const observer = new MutationObserver(() => {
+        if (window.location.href !== startUrl) {
+          finish(true, 'spa_route_changed');
+          return;
+        }
+        if (formEl && !formEl.isConnected) {
+          finish(true, 'form_removed');
+          return;
+        }
+        const bodyText = (document.body?.innerText || '').slice(0, 6000);
+        if (/\b(?:thank you for applying|application (?:submitted|received)|successfully (?:applied|submitted)|we have received your application)\b/i.test(bodyText)) {
+          finish(true, 'confirmation_text');
+        }
+      });
+
+      if (document.body) {
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      }
+      window.addEventListener('beforeunload', onUnload);
+      window.addEventListener('pagehide', onUnload);
+      window.addEventListener('popstate', onUrlMaybeChanged);
+
+      timer = setTimeout(() => finish(false, 'timeout'), Math.min(Number(timeoutMs) || 10000, 7000));
+
+      try {
+        submitEl.scrollIntoView({ behavior: 'auto', block: 'center' });
+        submitEl.click();
+      } catch (err) {
+        finish(false, err.message);
+      }
+    });
+  }
+
+  function renderAutofillBanner({
+    filled,
+    actuallyFilled = [],
+    missingRequired = [],
+    unmappedFields = [],
+    unmapped = [],
+    selectors,
+    context,
+    filledElements,
+    queueMeta = null,
+  }) {
     document.getElementById('ao-autofill-banner')?.remove();
 
     const banner = document.createElement('div');
     banner.id = 'ao-autofill-banner';
     banner.style.cssText = [
       'position:fixed', 'right:16px', 'bottom:16px', 'z-index:2147483647',
-      'max-width:380px', 'background:#0f172a', 'color:#f8fafc',
+      'max-width:410px', 'background:#0f172a', 'color:#f8fafc',
       'border:1px solid #3b82f6', 'border-radius:10px', 'padding:14px 16px',
       'box-shadow:0 12px 30px rgba(0,0,0,0.45)',
       'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',
@@ -574,14 +975,18 @@ function querySelectorSafe(sel) {
     ].join(';');
 
     const title = document.createElement('div');
-    title.style.cssText = 'font-weight:700;margin-bottom:4px;color:#93c5fd;';
-    title.textContent = 'AutoOffer Semi-Automated Review';
+    title.style.cssText = 'font-weight:700;margin-bottom:4px;color:#93c5fd;display:flex;justify-content:space-between;align-items:center;gap:8px;';
+    title.textContent = queueMeta
+      ? `AutoOffer AutoApply (${queueMeta.itemIndex + 1} of ${queueMeta.totalItems})`
+      : 'AutoOffer Semi-Automated Review';
 
     const summary = document.createElement('div');
     summary.style.cssText = 'margin-bottom:10px;color:#e2e8f0;';
-    summary.textContent = unmapped.length
-    ? `Filled ${filled.length} field(s). ${unmapped.length} unmapped field(s) outlined in amber for manual review.`
-    : `Filled ${filled.length} field(s). Review before confirming.`;
+    const verifiedCount = actuallyFilled.length || filled.length;
+    const parts = [`Verified ${verifiedCount} filled field(s)`];
+    if (missingRequired.length) parts.push(`${missingRequired.length} missing required (red)`);
+    else if (unmappedFields.length || unmapped.length) parts.push(`${unmappedFields.length || unmapped.length} unmapped (amber)`);
+    summary.textContent = parts.join(' · ') + '.';
 
     const btnRow = document.createElement('div');
     btnRow.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;';
@@ -600,42 +1005,93 @@ function querySelectorSafe(sel) {
               summary.textContent = res?.error || 'Could not log application.';
               return;
             }
-            const firstFilled = Array.from(filledElements)[0];
-            const submitEl = (selectors?.form_submit ? querySelectorSafe(selectors.form_submit) : null)
-            || firstFilled?.form?.querySelector('button[type="submit"], input[type="submit"]');
-            if (submitEl && isElementVisible(submitEl) && !submitEl.disabled) {
-              summary.textContent = 'Application logged! Submitting form...';
+            const submitEl = findSubmitButton(selectors, filledElements);
+            if (submitEl) {
+              summary.textContent = queueMeta ? 'Logged! Submitting & advancing...' : 'Application logged! Submitting form...';
               submitEl.click();
-              setTimeout(() => banner.remove(), 100);
+              if (queueMeta?.jobId) {
+                chrome.runtime.sendMessage({
+                  action: 'autoapply_banner_action',
+                  jobId: queueMeta.jobId,
+                  vacancyId: queueMeta.vacancyId,
+                  decision: 'confirm',
+                });
+              }
+              setTimeout(() => banner.remove(), 120);
             } else {
               summary.textContent = 'Application logged as Applied! Click the page Submit button if not yet submitted.';
               confirmBtn.style.display = 'none';
-              cancelBtn.textContent = 'Close';
+              cancelBtn.textContent = queueMeta ? 'Next Vacancy' : 'Close';
+              if (queueMeta?.jobId) {
+                chrome.runtime.sendMessage({
+                  action: 'autoapply_banner_action',
+                  jobId: queueMeta.jobId,
+                  vacancyId: queueMeta.vacancyId,
+                  decision: 'confirm',
+                });
+              }
             }
         });
     });
 
+    btnRow.appendChild(confirmBtn);
+
+    if (queueMeta?.jobId) {
+      const skipBtn = document.createElement('button');
+      skipBtn.type = 'button';
+      skipBtn.textContent = 'Skip to Next';
+      skipBtn.style.cssText = 'background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:7px 10px;font-weight:600;font-size:12px;cursor:pointer;';
+      skipBtn.addEventListener('click', () => {
+        clearAutofillHighlights();
+        banner.remove();
+        chrome.runtime.sendMessage({
+          action: 'autoapply_banner_action',
+          jobId: queueMeta.jobId,
+          vacancyId: queueMeta.vacancyId,
+          decision: 'skip',
+        });
+      });
+
+      const pauseBtn = document.createElement('button');
+      pauseBtn.type = 'button';
+      pauseBtn.textContent = 'Pause Queue';
+      pauseBtn.style.cssText = 'background:transparent;color:#fbbf24;border:1px solid #b45309;border-radius:6px;padding:7px 10px;font-weight:500;font-size:12px;cursor:pointer;';
+      pauseBtn.addEventListener('click', () => {
+        banner.remove();
+        chrome.runtime.sendMessage({
+          action: 'autoapply_banner_action',
+          jobId: queueMeta.jobId,
+          vacancyId: queueMeta.vacancyId,
+          decision: 'pause',
+        });
+      });
+      btnRow.append(skipBtn, pauseBtn);
+    }
+
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
-    cancelBtn.textContent = 'Cancel';
+    cancelBtn.textContent = queueMeta ? 'Dismiss' : 'Cancel';
     cancelBtn.style.cssText = 'background:transparent;color:#cbd5e1;border:1px solid #475569;border-radius:6px;padding:7px 12px;font-weight:500;font-size:12px;cursor:pointer;';
     cancelBtn.addEventListener('click', () => {
         clearAutofillHighlights();
         banner.remove();
     });
 
-    btnRow.append(confirmBtn, cancelBtn);
+    btnRow.append(cancelBtn);
     banner.append(title, summary, btnRow);
     document.body.appendChild(banner);
   }
 
-  function autofillApplicationForm({
+  async function autofillApplicationForm({
       profile = {},
       coverLetter = '',
       resumeFile = null,
       selectors = {},
       submissionMode = 'semi_automated',
+      fieldFillScope = 'all_possible',
+      timings = {},
       context = {},
+      queueMeta = null,
   }) {
     clearAutofillHighlights();
 
@@ -644,10 +1100,18 @@ function querySelectorSafe(sel) {
         success: false,
         captchaDetected: true,
         filled: [],
+        actuallyFilled: [],
+        fillMismatches: [],
+        missingRequired: [],
         unmapped: [],
+        unmappedFields: [],
+        fieldErrors: [],
         error: 'Captcha detected; please solve it and click Resume Autofill.',
       };
     }
+
+    const fieldDelayMs = Math.max(0, Number(timings.fieldDelayMs) || 0);
+    const preSubmitDelayMs = Math.max(0, Number(timings.preSubmitDelayMs) || 0);
 
     const mappings = [
       ['first_name',   selectors.form_first_name,   profile.first_name,   ['first name', 'firstname', 'given-name', 'fname']],
@@ -664,47 +1128,147 @@ function querySelectorSafe(sel) {
 
     const filled = [];
     const filledElements = new Set();
+    const intendedMap = new Map();
+    const fieldErrors = [];
 
     for (const [field, explicitSel, value, keywords] of mappings) {
       if (!value) continue;
-      let el = explicitSel ? querySelectorSafe(explicitSel) : null;
-      if (!el || filledElements.has(el)) el = findInputByKeywords(keywords, filledElements);
-      if (el && isElementVisible(el) && !el.disabled && !el.readOnly) {
+      try {
+        let el = explicitSel ? querySelectorSafe(explicitSel) : null;
+        if (!el || filledElements.has(el)) el = findInputByKeywords(keywords, filledElements);
+        if (!el || !isElementVisible(el) || el.disabled || el.readOnly) continue;
+        if (fieldFillScope === 'required_only' && !isFieldRequired(el)) continue;
+
         setNativeInputValue(el, value);
         filled.push(field);
         filledElements.add(el);
+        intendedMap.set(el, { field, descriptor: getFieldDescriptor(el), value: String(value), isFile: false });
+        if (fieldDelayMs > 0) await sleep(fieldDelayMs);
+      } catch (err) {
+        fieldErrors.push({ field, error: err?.message || 'Field fill error' });
       }
     }
 
     if (resumeFile?.fileDataB64) {
-      const fileEl = (selectors.form_resume_upload ? querySelectorSafe(selectors.form_resume_upload) : null)
-      || document.querySelector('input[type="file"]');
-      if (fileEl && isElementVisible(fileEl) && !fileEl.disabled && attachResumeFileToInput(fileEl, resumeFile)) {
-        filled.push('resume_upload');
-        filledElements.add(fileEl);
+      try {
+        const fileEl = (selectors.form_resume_upload ? querySelectorSafe(selectors.form_resume_upload) : null)
+          || document.querySelector('input[type="file"]');
+        if (fileEl && isElementVisible(fileEl) && !fileEl.disabled) {
+          if (fieldFillScope !== 'required_only' || isFieldRequired(fileEl)) {
+            if (attachResumeFileToInput(fileEl, resumeFile)) {
+              filled.push('resume_upload');
+              filledElements.add(fileEl);
+              intendedMap.set(fileEl, { field: 'resume_upload', descriptor: getFieldDescriptor(fileEl), value: resumeFile.fileName || 'resume', isFile: true });
+            }
+          }
+        }
+      } catch (err) {
+        fieldErrors.push({ field: 'resume_upload', error: err?.message || 'Resume upload error' });
       }
     }
 
+    await settleFrame();
+    if (preSubmitDelayMs > 0) await sleep(Math.min(preSubmitDelayMs, 600));
+
+    // Self-verification: confirm DOM retained values/files
+    const actuallyFilled = [];
+    const fillMismatches = [];
+    for (const [el, meta] of intendedMap.entries()) {
+      try {
+        let retained = false;
+        if (meta.isFile) {
+          retained = Boolean(el.files && el.files.length > 0);
+        } else {
+          retained = Boolean(el.value && String(el.value).trim().length > 0);
+          if (!retained && !el.disabled && !el.readOnly) {
+            setNativeInputValue(el, meta.value);
+            await settleFrame();
+            retained = Boolean(el.value && String(el.value).trim().length > 0);
+          }
+        }
+        if (retained) {
+          actuallyFilled.push(meta.field);
+        } else {
+          fillMismatches.push({
+            field: meta.field,
+            descriptor: meta.descriptor,
+            required: isFieldRequired(el),
+          });
+          el.style.outline = '2px solid #ef4444';
+        }
+      } catch (err) {
+        fillMismatches.push({ field: meta.field, descriptor: meta.descriptor, error: err?.message });
+      }
+    }
+
+    const missingRequired = [];
+    const unmappedFields = [];
     const unmapped = [];
     const candidates = document.querySelectorAll(
       'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]), textarea, select'
     );
+    let firstMissingEl = null;
+
     for (const el of candidates) {
-      if (filledElements.has(el) || el.closest('#ao-autofill-banner')) continue;
+      if (el.closest('#ao-autofill-banner')) continue;
       if (!isElementVisible(el) || el.disabled || el.readOnly) continue;
-      if (el.tagName !== 'SELECT' && el.type !== 'file' && el.value && el.value.trim().length > 0) continue;
+
+      const req = isFieldRequired(el);
+      const populated = isControlPopulated(el);
+
+      if (req && !populated) {
+        const meta = buildUnknownFieldMetadata(el);
+        missingRequired.push(meta);
+        el.style.outline = '2px solid #ef4444';
+        el.style.outlineOffset = '2px';
+        el.setAttribute('data-ao-missing-required', 'true');
+        el.title = 'AutoOffer: required field is empty';
+        if (!firstMissingEl) firstMissingEl = el;
+        continue;
+      }
+
+      if (filledElements.has(el)) continue;
+      if (populated && el.tagName !== 'SELECT') continue;
+      if (fieldFillScope === 'required_only' && !req) continue;
+
+      const meta = buildUnknownFieldMetadata(el);
       el.style.outline = '2px dashed #f59e0b';
       el.style.outlineOffset = '2px';
       el.setAttribute('data-ao-unmapped', 'true');
-      el.title = 'AutoOffer: unmapped field — please review and fill manually';
-      unmapped.push(getFieldDescriptor(el));
+      el.title = 'AutoOffer: unmapped field — review or map selector';
+      unmappedFields.push(meta);
+      unmapped.push(meta.descriptor);
     }
 
-    if (submissionMode === 'semi_automated') {
-      renderAutofillBanner({ filled, unmapped, selectors, context, filledElements });
+    if (firstMissingEl) {
+      try { firstMissingEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch {}
     }
 
-    return { success: true, captchaDetected: false, filled, unmapped };
+    if (submissionMode === 'semi_automated' || submissionMode === 'step_through') {
+      renderAutofillBanner({
+        filled,
+        actuallyFilled,
+        missingRequired,
+        unmappedFields,
+        unmapped,
+        selectors,
+        context,
+        filledElements,
+        queueMeta,
+      });
+    }
+
+    return {
+      success: true,
+      captchaDetected: false,
+      filled,
+      actuallyFilled,
+      fillMismatches,
+      missingRequired,
+      unmapped,
+      unmappedFields,
+      fieldErrors,
+    };
   }
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
@@ -810,8 +1374,30 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return true;
   }
 
+  if (request.action === 'start_selector_picker') {
+    startSelectorPicker(request);
+    sendResponse({ success: true });
+    return true;
+  }
+
+  if (request.action === 'cancel_selector_picker') {
+    activePickerCleanup?.();
+    sendResponse({ success: true });
+    return true;
+  }
+
+  if (request.action === 'wait_for_application_form') {
+    waitForApplicationForm(request).then(sendResponse);
+    return true;
+  }
+
   if (request.action === 'autofill_application_form') {
-    sendResponse(autofillApplicationForm(request));
+    autofillApplicationForm(request).then(sendResponse);
+    return true;
+  }
+
+  if (request.action === 'submit_application_form') {
+    submitApplicationForm(request).then(sendResponse);
     return true;
   }
 
