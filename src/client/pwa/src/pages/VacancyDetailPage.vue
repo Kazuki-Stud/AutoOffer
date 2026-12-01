@@ -97,6 +97,40 @@
                     <p v-for="(line, idx) in descLines" :key="idx">{{ line }}</p>
                 </div>
             </div>
+
+            <div class="pwa-card">
+                <div class="card-header-bar">
+                    <div>
+                        <h2>Collected Fields &amp; Selector Diagnostics</h2>
+                        <span class="status-msg">Exact fields stored in local_vacancies</span>
+                    </div>
+                    <div class="header-actions">
+                        <span class="ao-pill" :data-status="vacancy.status === 'complete' ? 'complete' : 'basic'">
+                            status: {{ vacancy.status || 'new' }} · source: {{ vacancy.source || 'auto' }}
+                        </span>
+                        <button type="button" class="secondary-btn btn-xs" @click="showRawJson = !showRawJson">
+                            {{ showRawJson ? 'Hide Raw JSON' : 'Show Raw JSON' }}
+                        </button>
+                        <button type="button" class="secondary-btn btn-xs" @click="copyRawJson">
+                            Copy JSON
+                        </button>
+                    </div>
+                </div>
+
+                <dl class="collected-fields-detail-grid">
+                    <div
+                        v-for="row in collectedFieldRows"
+                        :key="row.key"
+                        class="collected-field-detail-item"
+                        :class="{ 'is-missing': !row.captured }"
+                    >
+                        <dt>{{ row.label }}</dt>
+                        <dd>{{ row.value }}</dd>
+                    </div>
+                </dl>
+
+                <pre v-if="showRawJson" class="collected-raw-json">{{ rawJsonText }}</pre>
+            </div>
         </template>
 
         <VacancyFormModal
@@ -116,7 +150,7 @@ import VacancyFormModal from '../components/VacancyFormModal.vue';
 import { APPLICATION_STATUSES } from '../models/constants.js';
 import { logger } from '../services/logger.js';
 import { useAppStore } from '../stores/appStore.js';
-import { formatDate, isSafeHttpUrl } from '../utils/helpers.js';
+import { formatDate, formatDateTime, isSafeHttpUrl } from '../utils/helpers.js';
 
 const route = useRoute();
 const router = useRouter();
@@ -124,6 +158,8 @@ const store = useAppStore();
 
 const fallbackVacancy = ref(null);
 const editModalOpen = ref(false);
+const showRawJson = ref(false);
+const resolvedRefs = ref({ position: null, region: null, country: null, city: null });
 
 const vacancyId = computed(() =>
     typeof route.params.vacancyId === 'string' ? route.params.vacancyId.trim() : ''
@@ -137,12 +173,29 @@ const vacancy = computed(() => {
 async function reloadFromDb() {
     if (!vacancyId.value) {
         fallbackVacancy.value = null;
+        resolvedRefs.value = { position: null, region: null, country: null, city: null };
         return;
     }
-    if (!store.vacancies.some((v) => v.id === vacancyId.value)) {
+    let current = store.vacancies.find((v) => v.id === vacancyId.value) || null;
+    if (!current) {
         fallbackVacancy.value = (await db.local_vacancies.get(vacancyId.value).catch(() => null)) || null;
+        current = fallbackVacancy.value;
     } else {
         fallbackVacancy.value = null;
+    }
+    if (current) {
+        const [pos, reg, ctr, cty] = await Promise.all([
+            current.position_id ? db.positions_dict.get(current.position_id).catch(() => null) : null,
+            current.region_id ? db.regions_dict.get(current.region_id).catch(() => null) : null,
+            current.country_id ? db.countries_dict.get(current.country_id).catch(() => null) : null,
+            current.city_id ? db.cities_dict.get(current.city_id).catch(() => null) : null,
+        ]);
+        resolvedRefs.value = {
+            position: pos?.name || null,
+            region: reg?.name || null,
+            country: ctr?.name || null,
+            city: cty?.name || null,
+        };
     }
 }
 
@@ -248,6 +301,56 @@ const metaItems = computed(() => {
     if (vacancy.value.address) items.push({ label: 'Location', value: vacancy.value.address });
     return items;
 });
+
+const collectedFieldRows = computed(() => {
+    const v = vacancy.value;
+    if (!v) return [];
+    const plat = v.platform_id ? store.platformsMap.get(v.platform_id) : null;
+    const dbSkills = Array.isArray(v.skill_ids)
+        ? v.skill_ids.map((id) => store.skillsMap.get(id)).filter(Boolean)
+        : [];
+    const cur = v.currency_id ? store.currenciesMap.get(v.currency_id) : null;
+    const storedLvl = v.level_id ? store.levelsMap.get(v.level_id)?.name : null;
+    const storedFmt = v.work_format_id ? store.workFormatsMap.get(v.work_format_id)?.name : null;
+    const storedEmp = v.employment_type_id ? store.employmentTypesMap.get(v.employment_type_id)?.name : null;
+    const descLen = v.description ? v.description.trim().length : 0;
+
+    return [
+        { key: 'id', label: 'id', value: v.id, captured: Boolean(v.id) },
+        { key: 'full_position_name', label: 'full_position_name (title selector)', value: v.full_position_name || 'Not captured', captured: Boolean(v.full_position_name) },
+        { key: 'url', label: 'url (link selector)', value: v.url || 'Not captured', captured: Boolean(v.url) },
+        { key: 'company', label: 'company_id (company selector)', value: companyLabel.value ? `${companyLabel.value} (${v.company_id})` : 'Not captured (null)', captured: Boolean(companyLabel.value) },
+        { key: 'description', label: 'description (description selector)', value: descLen > 0 ? `Captured (${descLen} chars)` : 'Not captured (null)', captured: descLen > 0 },
+        { key: 'posted_at', label: 'posted_at', value: v.posted_at ? `${formatDateTime(v.posted_at)} (${v.posted_at})` : 'Not captured (null)', captured: Boolean(v.posted_at) },
+        { key: 'address', label: 'address (location)', value: v.address || 'Not captured (null)', captured: Boolean(v.address) },
+        { key: 'platform_id', label: 'platform_id', value: plat ? `${plat.name} (${plat.code})` : (v.platform_id || 'null'), captured: Boolean(v.platform_id) },
+        { key: 'source_host', label: 'source_host', value: v.source_host || 'null', captured: Boolean(v.source_host) },
+        { key: 'position_id', label: 'position_id', value: resolvedRefs.value.position || v.position_id || 'null', captured: Boolean(v.position_id) },
+        { key: 'geo', label: 'region / country / city', value: resolvedRefs.value.city || resolvedRefs.value.country || resolvedRefs.value.region || 'null', captured: Boolean(v.city_id || v.country_id || v.region_id) },
+        { key: 'salary', label: 'salary_from / salary_to / currency', value: (v.salary_from != null || v.salary_to != null) ? `${v.salary_from ?? '—'} to ${v.salary_to ?? '—'} ${cur?.code || v.currency_id || ''}`.trim() : 'Not captured (null)', captured: v.salary_from != null || v.salary_to != null },
+        { key: 'level_id', label: 'level_id (stored / inferred)', value: storedLvl ? `${storedLvl} (stored)` : (levelLabel.value ? `${levelLabel.value} (inferred from text)` : 'Not captured'), captured: Boolean(storedLvl || levelLabel.value) },
+        { key: 'work_format_id', label: 'work_format_id (stored / inferred)', value: storedFmt ? `${storedFmt} (stored)` : (workFormat.value ? `${workFormat.value} (inferred from text)` : 'Not captured'), captured: Boolean(storedFmt || workFormat.value) },
+        { key: 'employment_type_id', label: 'employment_type_id (stored / inferred)', value: storedEmp ? `${storedEmp} (stored)` : (employmentLabel.value ? `${employmentLabel.value} (inferred from text)` : 'Not captured'), captured: Boolean(storedEmp || employmentLabel.value) },
+        { key: 'skill_ids', label: 'skill_ids (stored / detected)', value: dbSkills.length ? `${dbSkills.join(', ')} (stored)` : (skills.value.length ? `${skills.value.join(', ')} (detected from text)` : 'None'), captured: dbSkills.length > 0 || skills.value.length > 0 },
+        { key: 'source', label: 'source', value: v.source || 'auto', captured: true },
+        { key: 'status', label: 'status', value: v.status || 'new', captured: v.status === 'complete' },
+        { key: 'sync_level', label: 'sync_level', value: v.sync_level || 'none', captured: true },
+        { key: 'created_at', label: 'created_at', value: v.created_at ? formatDateTime(v.created_at) : '—', captured: Boolean(v.created_at) },
+        { key: 'updated_at', label: 'updated_at', value: v.updated_at ? formatDateTime(v.updated_at) : '—', captured: Boolean(v.updated_at) },
+    ];
+});
+
+const rawJsonText = computed(() => (vacancy.value ? JSON.stringify(vacancy.value, null, 2) : ''));
+
+async function copyRawJson() {
+    if (!rawJsonText.value) return;
+    try {
+        await navigator.clipboard.writeText(rawJsonText.value);
+        store.notify('Raw vacancy JSON copied to clipboard.', 'success');
+    } catch (err) {
+        store.notify(`Could not copy JSON: ${err.message}`, 'error');
+    }
+}
 
 async function confirmDelete() {
     if (!vacancy.value) return;

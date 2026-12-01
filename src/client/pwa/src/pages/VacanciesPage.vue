@@ -79,6 +79,15 @@
                 </button>
                 <button
                     type="button"
+                    class="filter-pill"
+                    :class="{ active: showCollectedFields }"
+                    :aria-pressed="showCollectedFields ? 'true' : 'false'"
+                    @click="showCollectedFields = !showCollectedFields"
+                >
+                    Collected Fields
+                </button>
+                <button
+                    type="button"
                     class="secondary-btn btn-xs filters-collapse-btn"
                     :aria-expanded="filtersExpanded ? 'true' : 'false'"
                     @click="filtersExpanded = !filtersExpanded"
@@ -318,6 +327,20 @@
                         <div v-if="salaryLabelFor(item)" class="vacancy-salary">
                             {{ salaryLabelFor(item) }}
                         </div>
+                        <div v-if="showCollectedFields" class="collected-fields-card-box" @click.stop>
+                            <div class="collected-fields-card-head">
+                                <span>Collected Fields</span>
+                                <span class="ao-pill" :data-status="item.status === 'complete' ? 'complete' : 'basic'">
+                                    {{ item.status || 'new' }} · {{ item.source || 'auto' }}
+                                </span>
+                            </div>
+                            <dl class="collected-fields-mini-grid">
+                                <div v-for="f in collectedFieldsFor(item)" :key="f.key" class="collected-field-row" :class="{ 'is-missing': !f.captured }">
+                                    <dt>{{ f.label }}</dt>
+                                    <dd>{{ f.value }}</dd>
+                                </div>
+                            </dl>
+                        </div>
                     </div>
 
                     <div :class="layout === 'list' ? 'vacancy-list-aside' : 'vacancy-footer'">
@@ -431,7 +454,7 @@ import VacancyFormModal from '../components/VacancyFormModal.vue';
 import { APPLICATION_STATUSES, KNOWN_SKILLS } from '../models/constants.js';
 import { logger } from '../services/logger.js';
 import { useAppStore } from '../stores/appStore.js';
-import { formatDate, isSafeHttpUrl } from '../utils/helpers.js';
+import { formatDate, formatDateTime, isSafeHttpUrl } from '../utils/helpers.js';
 
 const store = useAppStore();
 const router = useRouter();
@@ -439,6 +462,7 @@ const layout = ref(localStorage.getItem('ao_vacancies_layout') === 'list' ? 'lis
 const formModalOpen = ref(false);
 const editingVacancy = ref(null);
 const filtersExpanded = ref(true);
+const showCollectedFields = ref(false);
 const selectedIds = ref(new Set());
 const autoApplyModalOpen = ref(false);
 const bulkDeleteConfirmOpen = ref(false);
@@ -800,6 +824,33 @@ async function confirmDeleteVacancy(item) {
 
 function skillsFor(item) {
     return store.extractVacancySkills(item);
+}
+
+function collectedFieldsFor(item) {
+    const company = store.resolveCompanyLabel(item);
+    const plat = item.platform_id ? store.platformsMap.get(item.platform_id) : null;
+    const descLen = item.description ? item.description.trim().length : 0;
+    const dbSkills = Array.isArray(item.skill_ids)
+        ? item.skill_ids.map((id) => store.skillsMap.get(id)).filter(Boolean)
+        : [];
+    const sal = item.salary_from != null || item.salary_to != null
+        ? `${item.salary_from ?? '?'}–${item.salary_to ?? '?'} ${item.currency_id ? (store.currenciesMap.get(item.currency_id)?.code || '') : ''}`.trim()
+        : null;
+
+    return [
+        { key: 'title', label: 'full_position_name', value: item.full_position_name || '—', captured: Boolean(item.full_position_name) },
+        { key: 'company', label: 'company', value: company || 'Not captured', captured: Boolean(company) },
+        { key: 'platform', label: 'platform / host', value: plat ? `${plat.name} (${plat.code})` : (item.source_host || '—'), captured: Boolean(plat || item.source_host) },
+        { key: 'desc', label: 'description', value: descLen > 0 ? `Captured (${descLen} chars)` : 'Not captured (empty)', captured: descLen > 0 },
+        { key: 'posted', label: 'posted_at', value: item.posted_at ? formatDateTime(item.posted_at) : 'Not captured', captured: Boolean(item.posted_at) },
+        { key: 'address', label: 'address', value: item.address || 'Not captured', captured: Boolean(item.address) },
+        { key: 'salary', label: 'salary (stored)', value: sal || 'Not captured', captured: Boolean(sal) },
+        { key: 'skills', label: 'skill_ids (DB)', value: dbSkills.length ? dbSkills.join(', ') : 'None tagged', captured: dbSkills.length > 0 },
+        { key: 'sync', label: 'sync_level', value: item.sync_level || 'none', captured: true },
+        { key: 'url', label: 'url', value: item.url || '—', captured: Boolean(item.url) },
+        { key: 'created', label: 'created_at', value: formatDateTime(item.created_at), captured: Boolean(item.created_at) },
+        { key: 'updated', label: 'updated_at', value: formatDateTime(item.updated_at), captured: Boolean(item.updated_at) },
+    ];
 }
 
 const availableSources = computed(() => {
