@@ -15,6 +15,5 @@ setup-server.sh
 test/
 docker/
 config/
-scripts/
 Dockerfile*
 docker-compose*.yml

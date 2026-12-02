@@ -1,10 +1,10 @@
 #!/bin/sh
 set -e
 
-# Создаёт:
-# 1) NOLOGIN-роли из V3__roles.sql заранее, чтобы привязать к ним runtime-пользователя
-# 2) DB_MIGRATOR_USER — владеет схемой autooffer и запускает Liquibase
-# 3) DB_APP_USER — под ним работает Spring Boot (НЕ суперпользователь!)
+# Creates:
+# 1) NOLOGIN roles from 03__roles.sql in advance to bind runtime privileges
+# 2) DB_MIGRATOR_USER - owns the autooffer schema and runs Liquibase
+# 3) DB_APP_USER - runtime role used by Spring Boot (non-superuser)
 if [ -n "${DB_MIGRATOR_PASSWORD_FILE:-}" ] && [ -f "${DB_MIGRATOR_PASSWORD_FILE}" ]; then
     DB_MIGRATOR_PASSWORD="$(tr -d '\r\n' < "${DB_MIGRATOR_PASSWORD_FILE}")"
 fi

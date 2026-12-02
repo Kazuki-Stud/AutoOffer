@@ -10,4 +10,8 @@ Production secret files (`*.txt`) are gitignored and consumed by `docker-compose
 - `ch_password.txt`
 - `grafana_admin_password.txt`
 
-Generate placeholder or random local secret files with `scripts/build-pipeline.ps1 -InitSecrets` (or `scripts/build-pipeline.sh --init-secrets`).
+Create each file with a strong random value (without a trailing newline), for example with OpenSSL:
+
+    for f in db_superuser_password db_migrator_password db_app_password jwt_secret device_token_pepper ch_password grafana_admin_password; do
+      openssl rand -hex 24 | tr -d '\n' > "secrets/${f}.txt"
+    done

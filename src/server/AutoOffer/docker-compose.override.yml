@@ -1,4 +1,4 @@
-# Локальная разработка: порты Postgres, ClickHouse, Redis и JVM Debug
+# Local development override: exposes Postgres, ClickHouse, Redis ports and JVM Debug (:5005)
 services:
   postgres:
     ports:

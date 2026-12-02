@@ -17,9 +17,9 @@ services:
       - db_app_password
 
   clickhouse:
+    entrypoint: ["/bin/sh", "-c", "export CLICKHOUSE_PASSWORD=$$(tr -d '\\r\\n' < /run/secrets/ch_password) && exec /entrypoint.sh"]
     environment:
       CLICKHOUSE_PASSWORD: ""
-      CLICKHOUSE_PASSWORD_FILE: /run/secrets/ch_password
     secrets:
       - ch_password
 

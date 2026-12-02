@@ -1,6 +1,6 @@
 # Lightweight production stack: ONLY PostgreSQL + Spring Boot API (2 containers)
+# Prerequisites: create ./secrets/*.txt (see secrets/README.md)
 # Usage:
-#   powershell -ExecutionPolicy Bypass -File scripts/build-pipeline.ps1 -InitSecrets
 #   docker compose -f docker-compose.prod-lite.yml up -d
 services:
   postgres:

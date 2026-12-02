@@ -1,4 +1,12 @@
+# AutoOffer Full Stack (9 containers):
+#   - OLTP & OLAP storage : postgres, clickhouse, redis
+#   - Backend API & ETL   : app (Spring Boot 4 + Liquibase)
+#   - Observability       : prometheus, alertmanager, loki, promtail, grafana
+# Note: docker-compose.override.yml is auto-loaded for local dev (ports + JDWP :5005).
+#       Use -f docker-compose.yml -f docker-compose.prod.yml for full production,
+#       or -f docker-compose.prod-lite.yml for lightweight 2-container production.
 services:
+  # Primary OLTP relational registry (PostgreSQL 16.6 Alpine, RBAC roles)
   postgres:
     image: postgres:16.6-alpine
     container_name: autooffer-postgres
@@ -29,6 +37,7 @@ services:
           cpus: "0.75"
           memory: 256M
 
+  # OLAP analytics warehouse (ClickHouse 24.8 Alpine, materialized skill-demand marts)
   clickhouse:
     image: clickhouse/clickhouse-server:24.8-alpine
     container_name: autooffer-clickhouse
@@ -56,6 +65,7 @@ services:
           cpus: "0.75"
           memory: 384M
 
+  # Ephemeral in-memory LRU cache (Redis 7.4 Alpine, no disk persistence)
   redis:
     image: redis:7.4-alpine
     container_name: autooffer-redis
@@ -74,6 +84,7 @@ services:
           cpus: "0.25"
           memory: 64M
 
+  # AutoOffer REST API, Liquibase migrator & ClickHouse incremental ETL
   app:
     build:
       context: .
@@ -127,6 +138,7 @@ services:
           cpus: "1.0"
           memory: 384M
 
+  # Time-series metrics scraper (/actuator/prometheus) & alert rule evaluator
   prometheus:
     image: prom/prometheus:v2.54.1
     container_name: autooffer-prometheus
@@ -156,6 +168,7 @@ services:
           cpus: "0.25"
           memory: 160M
 
+  # Alert deduplication, grouping & webhook routing
   alertmanager:
     image: prom/alertmanager:v0.27.0
     container_name: autooffer-alertmanager
@@ -176,6 +189,7 @@ services:
           cpus: "0.15"
           memory: 48M
 
+  # Centralized structured log store (TSDB index)
   loki:
     image: grafana/loki:3.1.0
     container_name: autooffer-loki
@@ -198,6 +212,7 @@ services:
           cpus: "0.25"
           memory: 160M
 
+  # Docker container JSON log collector shipping to Loki
   promtail:
     image: grafana/promtail:3.1.0
     container_name: autooffer-promtail
@@ -223,6 +238,7 @@ services:
           cpus: "0.15"
           memory: 64M
 
+  # Pre-provisioned dashboards over Prometheus metrics & Loki logs
   grafana:
     image: grafana/grafana:11.2.0
     container_name: autooffer-grafana
@@ -255,6 +271,7 @@ services:
           cpus: "0.25"
           memory: 160M
 
+# Persistent named volumes across container recreations
 volumes:
   pg_data:
   ch_data:
@@ -262,10 +279,11 @@ volumes:
   loki_data:
   grafana_data:
 
+# Least-privilege network segmentation
 networks:
   db-internal:
-    internal: true
+    internal: true   # Isolated backend <-> DB/cache traffic (no internet/monitoring access)
   monitoring-internal:
-    internal: true
+    internal: true   # Isolated observability traffic (no DB access)
   app-public:
-    driver: bridge
+    driver: bridge   # Host-exposed API (:8080) and Grafana (:3000)
