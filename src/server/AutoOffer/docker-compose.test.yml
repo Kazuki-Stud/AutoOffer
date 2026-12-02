@@ -1,0 +1,10 @@
+# Test environment: isolated ephemeral stack without debug ports or dev DB host exposure
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: ${DB_NAME:-autooffer_test_db}
+  app:
+    environment:
+      SPRING_PROFILES_ACTIVE: test-container
+      LIQUIBASE_CONTEXTS: local
+      JAVA_OPTS: "-XX:MaxRAMPercentage=40.0 -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=32m -XX:MaxDirectMemorySize=32m -XX:+UseSerialGC -Xss256k -XX:+ExitOnOutOfMemoryError"

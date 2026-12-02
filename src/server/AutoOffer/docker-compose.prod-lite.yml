@@ -1,0 +1,113 @@
+# Lightweight production stack: ONLY PostgreSQL + Spring Boot API (2 containers)
+# Usage:
+#   powershell -ExecutionPolicy Bypass -File scripts/build-pipeline.ps1 -InitSecrets
+#   docker compose -f docker-compose.prod-lite.yml up -d
+services:
+  postgres:
+    image: postgres:16.6-alpine
+    container_name: autooffer-postgres
+    restart: unless-stopped
+    command: ["postgres", "-c", "shared_buffers=48MB", "-c", "work_mem=2MB", "-c", "max_connections=30"]
+    environment:
+      POSTGRES_DB: ${DB_NAME:-autooffer_db}
+      POSTGRES_USER: ${DB_SUPERUSER:-postgres_init}
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_superuser_password
+      DB_MIGRATOR_USER: ${DB_MIGRATOR_USER:-autooffer_migrator}
+      DB_MIGRATOR_PASSWORD_FILE: /run/secrets/db_migrator_password
+      DB_APP_USER: ${DB_APP_USER:-autooffer_api}
+      DB_APP_PASSWORD_FILE: /run/secrets/db_app_password
+    secrets:
+      - db_superuser_password
+      - db_migrator_password
+      - db_app_password
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - db-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_SUPERUSER:-postgres_init} -d ${DB_NAME:-autooffer_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 256M
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        RUNTIME_BASE_IMAGE: ${RUNTIME_BASE_IMAGE:-jre-base}
+    image: ${APP_IMAGE:-autooffer-server:0.1.0}
+    container_name: autooffer-server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_CACHE_TYPE: simple
+      APP_ETL_ENABLED: "false"
+      MANAGEMENT_HEALTH_REDIS_ENABLED: "false"
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-autooffer_db}
+      DB_APP_USER: ${DB_APP_USER:-autooffer_api}
+      DB_APP_PASSWORD_FILE: /run/secrets/db_app_password
+      DB_MIGRATOR_USER: ${DB_MIGRATOR_USER:-autooffer_migrator}
+      DB_MIGRATOR_PASSWORD_FILE: /run/secrets/db_migrator_password
+      JWT_SECRET_FILE: /run/secrets/jwt_secret
+      JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-86400000}
+      DEVICE_TOKEN_PEPPER_FILE: /run/secrets/device_token_pepper
+      CH_URL: http://localhost:8123
+      CH_DB: ${CH_DB:-autooffer_olap}
+      CH_USER: ${CH_USER:-autooffer_etl}
+      CH_PASSWORD: disabled
+    secrets:
+      - db_app_password
+      - db_migrator_password
+      - jwt_secret
+      - device_token_pepper
+    networks:
+      - db-internal
+      - app-public
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/actuator/health/liveness"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    stop_grace_period: 25s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 384M
+
+volumes:
+  pg_data:
+
+networks:
+  db-internal:
+    internal: true
+  app-public:
+    driver: bridge
+
+secrets:
+  db_superuser_password:
+    file: ./secrets/db_superuser_password.txt
+  db_migrator_password:
+    file: ./secrets/db_migrator_password.txt
+  db_app_password:
+    file: ./secrets/db_app_password.txt
+  jwt_secret:
+    file: ./secrets/jwt_secret.txt
+  device_token_pepper:
+    file: ./secrets/device_token_pepper.txt

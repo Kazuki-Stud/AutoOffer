@@ -1,0 +1,24 @@
+# syntax=docker/dockerfile:1
+
+# Custom minimal Alpine + jlink JRE base image for AutoOffer (Java 26)
+FROM eclipse-temurin:26-jdk-alpine AS jre-builder
+
+RUN jlink \
+    --add-modules java.base,java.logging,java.xml,java.sql,java.naming,java.desktop,java.management,jdk.management,java.security.jgss,java.security.sasl,java.instrument,java.net.http,java.compiler,java.scripting,jdk.net,jdk.naming.dns,jdk.unsupported,jdk.crypto.ec,jdk.jdwp.agent \
+    --strip-debug \
+    --no-man-pages \
+    --no-header-files \
+    --compress=zip-6 \
+    --output /opt/jre-minimal
+
+FROM alpine:3.21
+
+RUN apk add --no-cache ca-certificates tzdata \
+    && addgroup -g 1001 -S appgroup \
+    && adduser -u 1001 -S -G appgroup -H -s /sbin/nologin appuser
+
+ENV JAVA_HOME=/opt/jre-minimal
+ENV PATH="${JAVA_HOME}/bin:${PATH}"
+COPY --from=jre-builder /opt/jre-minimal /opt/jre-minimal
+
+WORKDIR /app
