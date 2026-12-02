@@ -3008,6 +3008,121 @@ line-height: 1.4;
     }
 }
 
+.collected-fields-card-box {
+    margin-top: 10px;
+    margin-bottom: 10px;
+    background: var(--input-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 10px 12px;
+    cursor: default;
+}
+
+.collected-fields-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+    margin-bottom: 8px;
+}
+
+.collected-fields-mini-grid {
+    margin: 0;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 4px;
+    font-size: 0.76rem;
+}
+
+.collected-field-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    padding: 3px 0;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.collected-field-row:last-child {
+    border-bottom: none;
+}
+
+.collected-field-row dt {
+    margin: 0;
+    color: var(--text-muted);
+    font-weight: 600;
+    flex-shrink: 0;
+}
+
+.collected-field-row dd {
+    margin: 0;
+    color: var(--text-primary);
+    text-align: right;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+}
+
+.collected-field-row.is-missing dd,
+.collected-field-detail-item.is-missing dd {
+    color: var(--text-muted);
+    font-style: italic;
+}
+
+.collected-fields-detail-grid {
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+    gap: 10px;
+}
+
+.collected-field-detail-item {
+    background: var(--input-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.collected-field-detail-item dt {
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+}
+
+.collected-field-detail-item dd {
+    margin: 0;
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    word-break: break-word;
+    overflow-wrap: anywhere;
+}
+
+.collected-raw-json {
+    margin: 14px 0 0 0;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: var(--input-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    font-size: 0.78rem;
+    line-height: 1.45;
+    overflow-x: auto;
+    max-height: 360px;
+}
+
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
         animation-duration: 0.01ms !important;
