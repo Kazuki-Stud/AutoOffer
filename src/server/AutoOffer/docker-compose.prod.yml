@@ -1,0 +1,67 @@
+# Production environment:
+# - Uses Docker secrets (/run/secrets/*) instead of plaintext secrets in environment variables
+# - Disables Swagger UI & JVM debug ports
+# - Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+services:
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: ""
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_superuser_password
+      DB_MIGRATOR_PASSWORD: ""
+      DB_MIGRATOR_PASSWORD_FILE: /run/secrets/db_migrator_password
+      DB_APP_PASSWORD: ""
+      DB_APP_PASSWORD_FILE: /run/secrets/db_app_password
+    secrets:
+      - db_superuser_password
+      - db_migrator_password
+      - db_app_password
+
+  clickhouse:
+    entrypoint: ["/bin/sh", "-c", "export CLICKHOUSE_PASSWORD=$$(tr -d '\\r\\n' < /run/secrets/ch_password) && exec /entrypoint.sh"]
+    environment:
+      CLICKHOUSE_PASSWORD: ""
+    secrets:
+      - ch_password
+
+  app:
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_APP_PASSWORD: ""
+      DB_APP_PASSWORD_FILE: /run/secrets/db_app_password
+      DB_MIGRATOR_PASSWORD: ""
+      DB_MIGRATOR_PASSWORD_FILE: /run/secrets/db_migrator_password
+      JWT_SECRET: ""
+      JWT_SECRET_FILE: /run/secrets/jwt_secret
+      DEVICE_TOKEN_PEPPER: ""
+      DEVICE_TOKEN_PEPPER_FILE: /run/secrets/device_token_pepper
+      CH_PASSWORD: ""
+      CH_PASSWORD_FILE: /run/secrets/ch_password
+    secrets:
+      - db_app_password
+      - db_migrator_password
+      - jwt_secret
+      - device_token_pepper
+      - ch_password
+
+  grafana:
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ""
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+    secrets:
+      - grafana_admin_password
+
+secrets:
+  db_superuser_password:
+    file: ./secrets/db_superuser_password.txt
+  db_migrator_password:
+    file: ./secrets/db_migrator_password.txt
+  db_app_password:
+    file: ./secrets/db_app_password.txt
+  jwt_secret:
+    file: ./secrets/jwt_secret.txt
+  device_token_pepper:
+    file: ./secrets/device_token_pepper.txt
+  ch_password:
+    file: ./secrets/ch_password.txt
+  grafana_admin_password:
+    file: ./secrets/grafana_admin_password.txt

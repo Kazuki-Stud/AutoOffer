@@ -47,6 +47,7 @@ AutoOffer/
 │   ├── 02-technical/
 │   │   ├── api.md                 # API Documentation ADR, strategy & criteria checklist
 │   │   ├── backend.md             # Back-End ADR, implementation details & criteria checklist
+│   │   ├── containers.md          # Containerization ADR, architecture, metrics & criteria checklist
 │   │   ├── frontend.md            # Front-End Architecture ADR (Vue 3 SPA, Pinia, Router, tests)
 │   │   ├── adaptive-ui.md         # Adaptive UI ADR (280px–4K responsive layout, 44px touch targets, themes)
 │   │   ├── database.md            # Databases Criterion ADR, implementation & checklist (OLTP, OLAP, NoSQL)
@@ -73,9 +74,16 @@ AutoOffer/
     │   ├── extension/             # Chrome extension + Dexie v7 schema, validation, crypto, seed
     │   └── pwa/                   # Offline-capable Vue 3 SPA/PWA dashboard (components, pages, stores, tests, e2e)
     └── server/AutoOffer/
-        ├── Dockerfile             # Multi-stage Temurin 26 JDK/JRE non-root image (low-RAM SerialGC)
-        ├── docker-compose.yml     # Isolated db-internal network (Postgres + ClickHouse + Redis + App + Monitoring)
-        ├── docker-compose.override.yml # Local dev port mappings (5432, 8123, 6379, 5005)
+        ├── Dockerfile.base        # Custom Alpine 3.21 + jlink Java 26 JRE base image
+        ├── Dockerfile             # Multi-stage Alpine/jlink layered build (289 MB, non-root USER 1001)
+        ├── .dockerignore          # Excludes .git, build/, test/, docker/, .env*, *.md, *.yml
+        ├── README.md              # Container launch guide, image/container specs, ENV list & metrics
+        ├── docker-compose.yml     # Full 9-service base stack (isolated networks, healthchecks, limits)
+        ├── docker-compose.override.yml # Local dev overlay (ports 5432, 8123, 6379, 5005)
+        ├── docker-compose.test.yml     # Isolated test environment overlay
+        ├── docker-compose.prod.yml     # Full production overlay (Docker secrets, JSON logs)
+        ├── docker-compose.prod-lite.yml # Lightweight 2-container prod stack (Postgres + API only)
+        ├── secrets/               # Gitignored Docker secrets directory (/run/secrets/*)
         ├── .env.example           # Environment template (no real secrets in Git)
         ├── build.gradle           # Dependencies, Checkstyle (maxWarnings=0), JaCoCo (>= 0.80)
         ├── config/checkstyle/     # checkstyle.xml rules
@@ -118,6 +126,11 @@ From `src/server/AutoOffer`:
 ```bash
 docker compose up -d --build
 ```
+
+Alternative environment modes (see [`src/server/AutoOffer/README.md`](src/server/AutoOffer/README.md)):
+* **Test:** `docker compose -f docker-compose.yml -f docker-compose.test.yml up -d`
+* **Production (Full 9-container stack with Docker Secrets):** `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d`
+* **Production Lightweight (PostgreSQL + API only, 2 containers):** `docker compose -f docker-compose.prod-lite.yml up -d`
 
 What happens automatically on startup:
 1. **PostgreSQL (`postgres:16.6-alpine`)** runs `docker/postgres/init/01-init-roles.sh`, creating `DB_MIGRATOR_USER` (schema owner) and non-superuser `DB_APP_USER`.
@@ -200,6 +213,23 @@ npm run build      # outputs unpacked build to src/client/extension/dist
 | **Observability (Metrics & Logs)** | `docker/prometheus/`, `docker/loki/`, `docker/promtail/`, `docker/grafana/`, `docker/alertmanager/` |
 | **Testing & Coverage (`>= 80%`)** | `src/server/AutoOffer/test/java/AutoOffer/` (5 unit test classes + `PostgresGrantsAndLiquibaseIntegrationTest` via Testcontainers), JaCoCo `0.80` check in `build.gradle` (**88.73% LINE**, **72.07% BRANCH**) |
 | **CI/CD & Production Deployment** | `.github/workflows/ci-cd.yml` (Checkstyle + tests + JaCoCo + Trivy + GHCR + SSH Compose deploy), `src/server/AutoOffer/Dockerfile`, `src/server/AutoOffer/docker-compose.yml` |
+
+---
+
+## Containerization Documentation (Evaluation Artifacts)
+
+* **Containerization Criterion Document (ADR, Diagrams, Metrics, Checklist, Limitations):** [`docs/02-technical/containers.md`](docs/02-technical/containers.md)
+* **Container Launch Guide, Image/Container Reference & ENV Variables:** [`src/server/AutoOffer/README.md`](src/server/AutoOffer/README.md)
+
+| Criterion Requirement | Where Implemented | How to Verify |
+| :--- | :--- | :--- |
+| **Multi-stage Dockerfile, custom `jlink` Alpine base, non-root `USER`, pinned versions** | `src/server/AutoOffer/Dockerfile.base`, `src/server/AutoOffer/Dockerfile` | `docker build -f Dockerfile.base -t autooffer-jre-base:26-alpine . && docker image ls autooffer-server:0.1.0` (**289 MB**, down from **668 MB**) |
+| **Layer caching, `.dockerignore`, CI GHA cache & old image pruning** | `src/server/AutoOffer/.dockerignore`, `Dockerfile`, `.github/workflows/ci-cd.yml` | Re-run `docker compose build app` (~3–4 s warm rebuild) and inspect `build-scan-and-push` in `ci-cd.yml` |
+| **Compose stack, 3 isolated networks, volumes, `.env.example` & Docker Secrets** | `docker-compose.yml`, `.env.example`, `docker-compose.prod.yml`, `docker-compose.prod-lite.yml`, `secrets/` | `docker compose up -d` (9 containers) or `docker compose -f docker-compose.prod-lite.yml up -d` (2 containers) |
+| **Separate `dev`/`test`/`prod`/`prod-lite` configs** | `docker-compose.override.yml`, `test.yml`, `prod.yml`, `prod-lite.yml` | Launch any target mode and run `docker compose ps` |
+| **Healthchecks (all containers), CPU/RAM limits, graceful shutdown, restart** | `src/server/AutoOffer/docker-compose.yml`, `main/resources/application.yaml` | `docker compose ps` (**9/9 healthy** full stack; **2/2 healthy** `prod-lite`) |
+| **Observability (Prometheus, Loki JSON logs, Grafana) & debug mode** | `docker/prometheus/`, `docker/loki/`, `docker/promtail/`, `docker/grafana/`, `docker-compose.override.yml` | `GET /actuator/prometheus`, Grafana `:3000`, JDWP `:5005` |
+| **Metrics (build time, sizes before/after, cold start, runtime CPU/RAM)** | `src/server/AutoOffer/README.md` (Section 7), `docs/02-technical/containers.md` | App size `668 MB -> 289 MB` (-56.7%); `prod-lite` cold start `27.67 s`, total RAM `344.63 MiB` (-54.0%) |
 
 ---
 

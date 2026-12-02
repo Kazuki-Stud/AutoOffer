@@ -1,34 +1,58 @@
-# --- Stage 1: Build ---
-FROM eclipse-temurin:26-jdk AS builder
+# syntax=docker/dockerfile:1
+# Pass --build-arg RUNTIME_BASE_IMAGE=autooffer-jre-base:26-alpine to reuse the prebuilt custom base image
+ARG RUNTIME_BASE_IMAGE=jre-base
+
+# --- Stage 1: Build JAR & extract Spring Boot layers ---
+FROM eclipse-temurin:26-jdk-alpine AS builder
 WORKDIR /workspace
 
 COPY gradlew settings.gradle build.gradle gradle.properties* ./
 COPY gradle ./gradle
-RUN chmod +x gradlew && ./gradlew dependencies --no-daemon --no-configuration-cache
+RUN chmod +x gradlew
+RUN --mount=type=cache,target=/root/.gradle \
+    ./gradlew dependencies --no-daemon --no-configuration-cache
 
 COPY main ./main
-RUN ./gradlew bootJar --no-daemon --no-configuration-cache -x test \
-    && rm -rf /root/.gradle/caches
+RUN --mount=type=cache,target=/root/.gradle \
+    ./gradlew bootJar --no-daemon --no-configuration-cache -x test \
+    && java -Djarmode=tools -jar build/libs/*.jar extract --layers --launcher --destination extracted \
+    && mkdir -p extracted/snapshot-dependencies
 
-# --- Stage 2: Runtime ---
-FROM eclipse-temurin:26-jre AS runtime
+# --- Fallback jlink base stage (used automatically if RUNTIME_BASE_IMAGE is not prebuilt) ---
+FROM eclipse-temurin:26-jdk-alpine AS jre-builder
+RUN jlink \
+    --add-modules java.base,java.logging,java.xml,java.sql,java.naming,java.desktop,java.management,jdk.management,java.security.jgss,java.security.sasl,java.instrument,java.net.http,java.compiler,java.scripting,jdk.net,jdk.naming.dns,jdk.unsupported,jdk.crypto.ec,jdk.jdwp.agent \
+    --strip-debug \
+    --no-man-pages \
+    --no-header-files \
+    --compress=zip-6 \
+    --output /opt/jre-minimal
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends --only-upgrade apt libapt-pkg7.0 \
-    && apt-get install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/* \
-    && groupadd -g 1001 appgroup \
-    && useradd -u 1001 -g appgroup -M -s /usr/sbin/nologin appuser
+FROM alpine:3.21 AS jre-base
+RUN apk upgrade --no-cache \
+    && apk add --no-cache ca-certificates tzdata \
+    && addgroup -g 1001 -S appgroup \
+    && adduser -u 1001 -S -G appgroup -H -s /sbin/nologin appuser
+ENV JAVA_HOME=/opt/jre-minimal
+ENV PATH="${JAVA_HOME}/bin:${PATH}"
+COPY --from=jre-builder /opt/jre-minimal /opt/jre-minimal
+WORKDIR /app
+
+# --- Stage 2: Minimal Alpine Runtime ---
+FROM ${RUNTIME_BASE_IMAGE} AS runtime
 
 WORKDIR /app
-COPY --from=builder --chown=1001:1001 /workspace/build/libs/*.jar app.jar
+COPY --from=builder --chown=1001:1001 /workspace/extracted/dependencies/ ./
+COPY --from=builder --chown=1001:1001 /workspace/extracted/spring-boot-loader/ ./
+COPY --from=builder --chown=1001:1001 /workspace/extracted/snapshot-dependencies/ ./
+COPY --from=builder --chown=1001:1001 /workspace/extracted/application/ ./
 
 USER 1001:1001
 EXPOSE 8080
 
-ENV JAVA_OPTS="-XX:MaxRAMPercentage=70.0 -XX:+UseSerialGC -Xss256k -Djava.security.egd=file:/dev/urandom"
+ENV JAVA_OPTS="-XX:MaxRAMPercentage=40.0 -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=32m -XX:MaxDirectMemorySize=32m -XX:+UseSerialGC -Xss256k -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/urandom"
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
-    CMD curl -fsS http://localhost:8080/actuator/health/readiness || exit 1
+    CMD wget -q -O /dev/null http://localhost:8080/actuator/health/readiness || exit 1
 
-ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
+ENTRYPOINT ["sh", "-c", "for v in DB_APP_PASSWORD DB_MIGRATOR_PASSWORD JWT_SECRET DEVICE_TOKEN_PEPPER CH_PASSWORD; do eval fp=\\${${v}_FILE:-}; if [ -n \"$fp\" ] && [ -f \"$fp\" ]; then export \"$v=$(tr -d '\\r\\n' < \"$fp\")\"; fi; done; exec java $JAVA_OPTS org.springframework.boot.loader.launch.JarLauncher"]

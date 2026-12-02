@@ -1,4 +1,12 @@
+# AutoOffer Full Stack (9 containers):
+#   - OLTP & OLAP storage : postgres, clickhouse, redis
+#   - Backend API & ETL   : app (Spring Boot 4 + Liquibase)
+#   - Observability       : prometheus, alertmanager, loki, promtail, grafana
+# Note: docker-compose.override.yml is auto-loaded for local dev (ports + JDWP :5005).
+#       Use -f docker-compose.yml -f docker-compose.prod.yml for full production,
+#       or -f docker-compose.prod-lite.yml for lightweight 2-container production.
 services:
+  # Primary OLTP relational registry (PostgreSQL 16.6 Alpine, RBAC roles)
   postgres:
     image: postgres:16.6-alpine
     container_name: autooffer-postgres
@@ -29,6 +37,7 @@ services:
           cpus: "0.75"
           memory: 256M
 
+  # OLAP analytics warehouse (ClickHouse 24.8 Alpine, materialized skill-demand marts)
   clickhouse:
     image: clickhouse/clickhouse-server:24.8-alpine
     container_name: autooffer-clickhouse
@@ -56,6 +65,7 @@ services:
           cpus: "0.75"
           memory: 384M
 
+  # Ephemeral in-memory LRU cache (Redis 7.4 Alpine, no disk persistence)
   redis:
     image: redis:7.4-alpine
     container_name: autooffer-redis
@@ -74,10 +84,13 @@ services:
           cpus: "0.25"
           memory: 64M
 
+  # AutoOffer REST API, Liquibase migrator & ClickHouse incremental ETL
   app:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        RUNTIME_BASE_IMAGE: ${RUNTIME_BASE_IMAGE:-jre-base}
     image: ${APP_IMAGE:-autooffer-server:0.1.0}
     container_name: autooffer-server
     restart: unless-stopped
@@ -110,9 +123,10 @@ services:
       CH_PASSWORD: ${CH_PASSWORD}
     networks:
       - db-internal
+      - monitoring-internal
       - app-public
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health/liveness"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/actuator/health/liveness"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -124,6 +138,7 @@ services:
           cpus: "1.0"
           memory: 384M
 
+  # Time-series metrics scraper (/actuator/prometheus) & alert rule evaluator
   prometheus:
     image: prom/prometheus:v2.54.1
     container_name: autooffer-prometheus
@@ -137,15 +152,23 @@ services:
       - ./docker/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prom_data:/prometheus
     networks:
-      - db-internal
+      - monitoring-internal
     depends_on:
-      - app
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     deploy:
       resources:
         limits:
           cpus: "0.25"
           memory: 160M
 
+  # Alert deduplication, grouping & webhook routing
   alertmanager:
     image: prom/alertmanager:v0.27.0
     container_name: autooffer-alertmanager
@@ -153,13 +176,20 @@ services:
     volumes:
       - ./docker/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
     networks:
-      - db-internal
+      - monitoring-internal
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9093/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     deploy:
       resources:
         limits:
           cpus: "0.15"
           memory: 48M
 
+  # Centralized structured log store (TSDB index)
   loki:
     image: grafana/loki:3.1.0
     container_name: autooffer-loki
@@ -169,13 +199,20 @@ services:
       - ./docker/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
       - loki_data:/loki
     networks:
-      - db-internal
+      - monitoring-internal
+    healthcheck:
+      test: ["CMD-SHELL", "command -v wget >/dev/null 2>&1 && wget -q -O /dev/null http://127.0.0.1:3100/ready || bash -c 'exec 3<>/dev/tcp/127.0.0.1/3100 && printf \"GET /ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && head -n1 <&3 | grep -q 200'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     deploy:
       resources:
         limits:
           cpus: "0.25"
           memory: 160M
 
+  # Docker container JSON log collector shipping to Loki
   promtail:
     image: grafana/promtail:3.1.0
     container_name: autooffer-promtail
@@ -185,15 +222,23 @@ services:
       - ./docker/promtail/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
-      - db-internal
+      - monitoring-internal
     depends_on:
-      - loki
+      loki:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "command -v wget >/dev/null 2>&1 && wget -q -O /dev/null http://127.0.0.1:9080/ready || bash -c 'exec 3<>/dev/tcp/127.0.0.1/9080 && printf \"GET /ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && head -n1 <&3 | grep -q 200'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     deploy:
       resources:
         limits:
           cpus: "0.15"
           memory: 64M
 
+  # Pre-provisioned dashboards over Prometheus metrics & Loki logs
   grafana:
     image: grafana/grafana:11.2.0
     container_name: autooffer-grafana
@@ -207,17 +252,26 @@ services:
       - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
       - grafana_data:/var/lib/grafana
     networks:
-      - db-internal
+      - monitoring-internal
       - app-public
     depends_on:
-      - prometheus
-      - loki
+      prometheus:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     deploy:
       resources:
         limits:
           cpus: "0.25"
           memory: 160M
 
+# Persistent named volumes across container recreations
 volumes:
   pg_data:
   ch_data:
@@ -225,8 +279,11 @@ volumes:
   loki_data:
   grafana_data:
 
+# Least-privilege network segmentation
 networks:
   db-internal:
-    internal: true
+    internal: true   # Isolated backend <-> DB/cache traffic (no internet/monitoring access)
+  monitoring-internal:
+    internal: true   # Isolated observability traffic (no DB access)
   app-public:
-    driver: bridge
+    driver: bridge   # Host-exposed API (:8080) and Grafana (:3000)

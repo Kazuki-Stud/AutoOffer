@@ -10,4 +10,10 @@ target
 .env.*
 !.env.example
 *.md
+*.http
 setup-server.sh
+test/
+docker/
+config/
+Dockerfile*
+docker-compose*.yml

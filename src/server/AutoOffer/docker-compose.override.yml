@@ -1,4 +1,4 @@
-# Локальная разработка: порты Postgres, ClickHouse, Redis и JVM Debug
+# Local development override: exposes Postgres, ClickHouse, Redis ports and JVM Debug (:5005)
 services:
   postgres:
     ports:
@@ -26,4 +26,4 @@ services:
       - "5005:5005"
     environment:
       SPRING_PROFILES_ACTIVE: local
-      JAVA_OPTS: "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005 -XX:MaxRAMPercentage=70.0 -XX:+UseSerialGC -Xss256k"
+      JAVA_OPTS: "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005 -XX:MaxRAMPercentage=40.0 -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=32m -XX:MaxDirectMemorySize=32m -XX:+UseSerialGC -Xss256k -XX:+ExitOnOutOfMemoryError"
