@@ -29,7 +29,8 @@ RUN jlink \
     --output /opt/jre-minimal
 
 FROM alpine:3.21 AS jre-base
-RUN apk add --no-cache ca-certificates tzdata \
+RUN apk upgrade --no-cache \
+    && apk add --no-cache ca-certificates tzdata \
     && addgroup -g 1001 -S appgroup \
     && adduser -u 1001 -S -G appgroup -H -s /sbin/nologin appuser
 ENV JAVA_HOME=/opt/jre-minimal

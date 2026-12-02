@@ -13,7 +13,8 @@ RUN jlink \
 
 FROM alpine:3.21
 
-RUN apk add --no-cache ca-certificates tzdata \
+RUN apk upgrade --no-cache \
+    && apk add --no-cache ca-certificates tzdata \
     && addgroup -g 1001 -S appgroup \
     && adduser -u 1001 -S -G appgroup -H -s /sbin/nologin appuser
 
