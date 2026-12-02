@@ -2,13 +2,6 @@
 
 ## Architecture Decision Record
 
-### Status
-
-**Status:** Accepted  
-**Date:** 2026-12-02
-
----
-
 ### Context
 
 AutoOffer's central backend is a multi-service system consisting of a Spring Boot 4 / Java 26 REST API (with Liquibase migrations and incremental ETL), a PostgreSQL OLTP database with column-level RBAC, a ClickHouse OLAP analytics warehouse, a Redis response cache, and a full observability stack (Prometheus, Alertmanager, Loki, Promtail, Grafana).
