@@ -241,9 +241,9 @@ public class AiContextService {
                        prompt_tokens, completion_tokens, estimated_cost_usd, latency_ms,
                        feedback_rating, feedback_note, created_at
                   FROM autooffer.ai_call_history
-                 WHERE device_id = CAST(:did AS uuid)
-                   AND (:tt IS NULL OR task_type = :tt)
-                 ORDER BY created_at DESC
+                WHERE device_id = CAST(:did AS uuid)
+                  AND (CAST(:tt AS varchar) IS NULL OR task_type = CAST(:tt AS varchar))
+                ORDER BY created_at DESC
                  LIMIT :lim
                 """,
                 new MapSqlParameterSource()
@@ -318,14 +318,14 @@ public class AiContextService {
                        count(*) FILTER (WHERE feedback_rating = 1) AS pos_fb,
                        count(*) FILTER (WHERE feedback_rating = -1) AS neg_fb
                   FROM autooffer.ai_call_history
-                 WHERE (:did IS NULL OR device_id = CAST(:did AS uuid))
+                 WHERE (CAST(:did AS uuid) IS NULL OR device_id = CAST(:did AS uuid))
                 """, params);
 
         Map<String, Long> byTask = new LinkedHashMap<>();
         jdbc.query("""
                 SELECT task_type, count(*) AS cnt
                   FROM autooffer.ai_call_history
-                 WHERE (:did IS NULL OR device_id = CAST(:did AS uuid))
+                 WHERE (CAST(:did AS uuid) IS NULL OR device_id = CAST(:did AS uuid))
                  GROUP BY task_type
                 """, params, rs -> {
             byTask.put(rs.getString("task_type"), rs.getLong("cnt"));
@@ -335,7 +335,7 @@ public class AiContextService {
         jdbc.query("""
                 SELECT model_used, count(*) AS cnt
                   FROM autooffer.ai_call_history
-                 WHERE (:did IS NULL OR device_id = CAST(:did AS uuid))
+                 WHERE (CAST(:did AS uuid) IS NULL OR device_id = CAST(:did AS uuid))
                  GROUP BY model_used
                 """, params, rs -> {
             byModel.put(rs.getString("model_used"), rs.getLong("cnt"));

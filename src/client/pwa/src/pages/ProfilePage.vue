@@ -139,8 +139,12 @@
                 <button type="button" class="primary-btn" :disabled="savingResume" @click="saveResume">
                     {{ savingResume ? 'Saving...' : 'Save Resume Variant' }}
                 </button>
+                <select v-model="selectedTemplateId" class="form-select ao-select-compact" aria-label="Resume rebuild template">
+                    <option v-for="tpl in RESUME_TEMPLATES" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
+                </select>
                 <button type="button" class="secondary-btn" @click="doExportPdf(null)">Export PDF</button>
                 <button type="button" class="secondary-btn" @click="doExportWord(null)">Export Word</button>
+                <button type="button" class="secondary-btn" @click="doExportMd(null)">Export .md</button>
                 <span class="status-msg">{{ resStatus }}</span>
             </div>
         </div>
@@ -151,13 +155,17 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue';
 import { newId } from '../../../extension/database/repository.js';
+import { extractTextFromFile } from '../services/documentExtractor.js';
+import { RESUME_TEMPLATES } from '../services/documentTemplates.js';
 import { logger } from '../services/logger.js';
-import { exportResumeAsPdf, exportResumeAsWord } from '../services/resumeExport.js';
+import { exportResumeAsMarkdown, exportResumeAsPdf, exportResumeAsWord } from '../services/resumeExport.js';
+import { detectSkillsFromText } from '../services/vacancyAnalyzer.js';
 import { useAppStore } from '../stores/appStore.js';
 import { fileToBase64, formatDate, toStringArray } from '../utils/helpers.js';
 
 const store = useAppStore();
 const printFrame = ref(null);
+const selectedTemplateId = ref('classic_ats');
 const selectedProfileId = ref('');
 const selectedResumeId = ref('');
 const profStatus = ref('');
@@ -347,13 +355,29 @@ async function onFileChange(e) {
         return;
     }
     try {
+        const extracted = await extractTextFromFile(file).catch((err) => {
+            logger.warn('ProfilePage.onFileChange', 'Document text extraction fallback', err);
+            return { text: '', method: 'none' };
+        });
+        if (extracted.text && (!resForm.plain_text.trim() || confirm('Replace resume plain text with locally extracted document text?'))) {
+            resForm.plain_text = extracted.text;
+            if (!resForm.title.trim()) {
+                resForm.title = file.name.replace(/\.[^.]+$/, '').slice(0, 150);
+            }
+            const detected = detectSkillsFromText(extracted.text);
+            if (detected.length && !resForm.skills.trim()) {
+                resForm.skills = detected.join(', ');
+            }
+        }
         pendingFile.value = {
             file_name: file.name,
             mime_type: file.type || 'application/octet-stream',
             file_data_b64: await fileToBase64(file),
             clear_file: false,
         };
-        resStatus.value = '';
+        resStatus.value = extracted.text
+            ? `Extracted ${extracted.text.length} chars locally (${extracted.method}).`
+            : '';
     } catch (err) {
         logger.error('ProfilePage.onFileChange', err);
         resStatus.value = `Could not read "${file.name}": ${err.message}`;
@@ -420,6 +444,7 @@ async function deleteResume() {
 function buildExportPayload(override) {
     return {
         profile: store.activeProfile || {},
+        templateId: selectedTemplateId.value,
         resume: override || {
             title: resForm.title,
             summary: resForm.summary,
@@ -433,5 +458,8 @@ function doExportPdf(r) {
 }
 function doExportWord(r) {
     exportResumeAsWord(buildExportPayload(r));
+}
+function doExportMd(r) {
+    exportResumeAsMarkdown(buildExportPayload(r));
 }
 </script>

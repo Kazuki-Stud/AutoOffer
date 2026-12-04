@@ -417,6 +417,7 @@ import {
     saveMatchResult,
 } from '../../../extension/database/repository.js';
 import { callExtension } from '../services/bridge.js';
+import { extractTextFromFile } from '../services/documentExtractor.js';
 import { logger } from '../services/logger.js';
 import { analyzeVacancyAndResume, detectSkillsFromText } from '../services/vacancyAnalyzer.js';
 import { useAppStore } from '../stores/appStore.js';
@@ -641,11 +642,11 @@ async function onResumeFilePicked(event) {
 
     try {
         const b64 = await fileToBase64(file);
-        const isText = file.type.startsWith('text/') || /\.(txt|md)$/i.test(file.name);
-        let text = '';
-        if (isText) {
-            text = (await file.text()).trim();
-        }
+        const extracted = await extractTextFromFile(file).catch((err) => {
+            logger.warn('ReviewApplyPage.onResumeFilePicked', 'Text extraction fallback', err);
+            return { text: '', method: 'none' };
+        });
+        const text = extracted.text || '';
         const detectedSkills = text ? detectSkillsFromText(text) : [];
         resumeUploadForm.fileName = file.name;
         resumeUploadForm.mimeType = file.type || 'application/octet-stream';
@@ -816,11 +817,13 @@ async function onCoverFilePicked(event) {
     }
     try {
         const b64 = await fileToBase64(file);
-        const isText = file.type.startsWith('text/') || /\.(txt|md)$/i.test(file.name);
-        if (isText) {
-            const text = (await file.text()).trim();
+        const extracted = await extractTextFromFile(file).catch((err) => {
+            logger.warn('ReviewApplyPage.onCoverFilePicked', 'Text extraction fallback', err);
+            return { text: '', method: 'none' };
+        });
+        if (extracted.text) {
             if (!isLetterDirty.value || !letterText.value.trim() || confirm('Replace current cover letter text with uploaded file contents?')) {
-                letterText.value = text;
+                letterText.value = extracted.text;
             }
         }
         coverLetterPendingFile.value = {

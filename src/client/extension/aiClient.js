@@ -224,26 +224,47 @@ if (raw.endsWith('/v1')) return `${raw}/chat/completions`;
 return `${raw}/v1/chat/completions`;
 }
 
-async function callGeminiChat(cfg, apiKey, { systemPrompt, userPrompt, expectJson = false }) {
-if (!apiKey || !apiKey.trim()) {
-throw new Error('Gemini API key is required.');
+export function supportsClientVisionModel(cfg) {
+    if (!cfg || cfg.provider_name === 'local_cosine') return false;
+    const model = String(cfg.model_name || '').toLowerCase();
+    return cfg.provider_name === 'gemini'
+        || model.includes('gpt-4o')
+        || model.includes('gpt-4.1')
+        || model.includes('vision')
+        || model.includes('llava')
+        || model.includes('qwen2.5-vl')
+        || model.includes('gemma3');
 }
-const endpoint = resolveGeminiEndpoint(cfg);
-const body = {
-system_instruction: {
-parts: [{ text: systemPrompt }],
-},
-contents: [
-{
-role: 'user',
-parts: [{ text: userPrompt }],
-},
-],
-generationConfig: {
-temperature: 0.25,
-...(expectJson ? { responseMimeType: 'application/json' } : {}),
-},
-};
+
+async function callGeminiChat(cfg, apiKey, { systemPrompt, userPrompt, expectJson = false, imageAttachment = null }) {
+    if (!apiKey || !apiKey.trim()) {
+        throw new Error('Gemini API key is required.');
+    }
+    const endpoint = resolveGeminiEndpoint(cfg);
+    const userParts = [{ text: userPrompt }];
+    if (imageAttachment?.base64Data) {
+        userParts.push({
+            inline_data: {
+                mime_type: imageAttachment.mimeType || 'image/png',
+                data: imageAttachment.base64Data,
+            },
+        });
+    }
+    const body = {
+        system_instruction: {
+            parts: [{ text: systemPrompt }],
+        },
+        contents: [
+            {
+                role: 'user',
+                parts: userParts,
+            },
+        ],
+        generationConfig: {
+            temperature: 0.25,
+            ...(expectJson ? { responseMimeType: 'application/json' } : {}),
+        },
+    };
 
     const res = await fetch(endpoint, {
         method: 'POST',
@@ -270,11 +291,11 @@ temperature: 0.25,
     return content;
 }
 
-async function callLlmChat(cfg, { systemPrompt, userPrompt, expectJson = false }) {
-const apiKey = cfg.id ? await readAiApiKey(cfg.id).catch(() => null) : null;
-if (isGeminiProvider(cfg)) {
-return callGeminiChat(cfg, apiKey, { systemPrompt, userPrompt, expectJson });
-}
+async function callLlmChat(cfg, { systemPrompt, userPrompt, expectJson = false, imageAttachment = null }) {
+    const apiKey = cfg.id ? await readAiApiKey(cfg.id).catch(() => null) : null;
+    if (isGeminiProvider(cfg)) {
+        return callGeminiChat(cfg, apiKey, { systemPrompt, userPrompt, expectJson, imageAttachment });
+    }
 
     const endpoint = resolveChatEndpoint(cfg);
     const isOllamaNative = endpoint.endsWith('/api/chat');
@@ -284,13 +305,31 @@ return callGeminiChat(cfg, apiKey, { systemPrompt, userPrompt, expectJson });
         headers.Authorization = `Bearer ${apiKey.trim()}`;
     }
 
+    let userMessage;
+    if (imageAttachment?.base64Data) {
+        if (isOllamaNative) {
+            userMessage = { role: 'user', content: userPrompt, images: [imageAttachment.base64Data] };
+        } else {
+            const mime = imageAttachment.mimeType || 'image/png';
+            userMessage = {
+                role: 'user',
+                content: [
+                    { type: 'text', text: userPrompt },
+                    { type: 'image_url', image_url: { url: `data:${mime};base64,${imageAttachment.base64Data}` } },
+                ],
+            };
+        }
+    } else {
+        userMessage = { role: 'user', content: userPrompt };
+    }
+
     const body = isOllamaNative
         ? {
             model: cfg.model_name,
             stream: false,
             messages: [
                 { role: 'system', content: systemPrompt },
-                { role: 'user', content: userPrompt },
+                userMessage,
             ],
             ...(expectJson ? { format: 'json' } : {}),
         }
@@ -299,7 +338,7 @@ return callGeminiChat(cfg, apiKey, { systemPrompt, userPrompt, expectJson });
             temperature: 0.25,
             messages: [
                 { role: 'system', content: systemPrompt },
-                { role: 'user', content: userPrompt },
+                userMessage,
             ],
         };
 
@@ -471,4 +510,39 @@ export async function generateCoverLetter(vacancy, resume, {
         plain_text: generatedText,
         skill_ids: Array.isArray(resume.skill_ids) ? resume.skill_ids : [],
     });
+}
+
+/**
+ * Client-side-only multimodal Vision analysis using the user's own configured model.
+ * Never transmits image data to the AutoOffer backend server.
+ */
+export async function analyzeImageWithClientModel({
+    imageBase64,
+    mimeType = 'image/png',
+    systemPrompt = 'You inspect screenshots of job postings or application forms and extract structured job/selector data.',
+    userPrompt,
+    expectJson = false,
+    requestConsentFn = null,
+    configOverride = null,
+} = {}) {
+    if (!imageBase64) {
+        throw new Error('Image data is required.');
+    }
+    const cfg = configOverride || await getActiveAiConfiguration();
+    if (!cfg || cfg.provider_name === 'local_cosine') {
+        throw new Error('Configure a client-side Vision-capable BYOK or local Ollama Vision model in Settings to analyze images.');
+    }
+    await ensureConsentIfRemote(cfg, requestConsentFn);
+    const content = await callLlmChat(cfg, {
+        systemPrompt,
+        userPrompt: String(userPrompt || 'Analyze this image.'),
+        expectJson,
+        imageAttachment: { base64Data: imageBase64, mimeType },
+    });
+    return {
+        model: cfg.model_name,
+        provider: cfg.provider_name,
+        content,
+        structured: expectJson ? extractJsonObject(content) : null,
+    };
 }

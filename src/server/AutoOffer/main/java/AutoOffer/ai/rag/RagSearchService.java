@@ -129,7 +129,7 @@ public class RagSearchService {
                       JOIN autooffer.ai_kb_documents d ON d.id = c.document_id
                      WHERE d.is_active = true
                        AND c.embedding IS NOT NULL
-                       AND (:category IS NULL OR d.category = :category)
+                       AND (CAST(:category AS varchar) IS NULL OR d.category = CAST(:category AS varchar))
                      ORDER BY c.embedding <=> CAST(:vec AS public.vector)
                      LIMIT :topK
                     """,
@@ -161,7 +161,7 @@ public class RagSearchService {
                   FROM autooffer.ai_kb_chunks c
                   JOIN autooffer.ai_kb_documents d ON d.id = c.document_id
                  WHERE d.is_active = true
-                   AND (:category IS NULL OR d.category = :category)
+                   AND (CAST(:category AS varchar) IS NULL OR d.category = CAST(:category AS varchar))
                    AND c.tsv @@ to_tsquery('simple', :tsq)
                  ORDER BY score DESC, c.chunk_index ASC
                  LIMIT :topK
@@ -188,7 +188,7 @@ public class RagSearchService {
                   FROM autooffer.ai_kb_chunks c
                   JOIN autooffer.ai_kb_documents d ON d.id = c.document_id
                  WHERE d.is_active = true
-                   AND (:category IS NULL OR d.category = :category)
+                   AND (CAST(:category AS varchar) IS NULL OR d.category = CAST(:category AS varchar))
                  ORDER BY d.updated_at DESC, c.chunk_index ASC
                  LIMIT :topK
                 """,

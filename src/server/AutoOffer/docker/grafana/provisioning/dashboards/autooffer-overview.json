@@ -63,7 +63,7 @@
       "id": 7,
       "type": "timeseries",
       "title": "AI Task p95 Latency (s)",
-      "gridPos": { "h": 8, "w": 8, "x": 8, "x_unused": 0, "y": 16 },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 16 },
       "datasource": { "type": "prometheus", "uid": "Prometheus" },
       "targets": [{ "expr": "histogram_quantile(0.95, sum(rate(autooffer_ai_latency_seconds_bucket[5m])) by (le))", "refId": "A" }]
     },
