@@ -226,7 +226,34 @@
                             </div>
 
                             <div v-if="(it.unmapped_fields || []).length" class="aa-unknown-fields-box">
-                                <div class="ai-sub-label">Logged Unknown Fields ({{ it.unmapped_fields.length }}) — Map Selector for Future Runs</div>
+                                <div class="ai-match-header">
+                                    <div class="ai-sub-label" style="margin-bottom: 0;">Logged Unknown Fields ({{ it.unmapped_fields.length }}) — Map Selector for Future Runs</div>
+                                    <button
+                                        type="button"
+                                        class="primary-btn btn-xs"
+                                        :disabled="repairingItemKey === `${batch.id}:${it.vacancy_id}`"
+                                        @click="askAiToMapFields(batch.id, it)"
+                                    >
+                                        {{ repairingItemKey === `${batch.id}:${it.vacancy_id}` ? 'Analyzing...' : 'Ask AI to Map Fields' }}
+                                    </button>
+                                </div>
+                                <div v-if="aiFieldProposals[`${batch.id}:${it.vacancy_id}`]?.length" class="selector-diff-card">
+                                    <div class="ai-sub-label">AI Proposed Selector Mappings (Old vs. New)</div>
+                                    <div v-for="(prop, pIdx) in aiFieldProposals[`${batch.id}:${it.vacancy_id}`]" :key="pIdx" class="aa-unknown-field-row">
+                                        <div>
+                                            <strong>{{ prop.target }}</strong>
+                                            <div class="diff-line diff-line--removed">- (unmapped)</div>
+                                            <div class="diff-line diff-line--added">+ {{ prop.selector }}</div>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            class="primary-btn btn-xs"
+                                            @click="saveAiProposedSelector(it.vacancy_id, prop)"
+                                        >
+                                            Save Selector
+                                        </button>
+                                    </div>
+                                </div>
                                 <div v-for="(uf, uIdx) in it.unmapped_fields" :key="uIdx" class="aa-unknown-field-row">
                                     <div class="aa-unknown-field-info">
                                         <strong>{{ uf.descriptor || uf.name || uf.id || uf.tag }}</strong>
@@ -269,11 +296,12 @@
 <script setup>
 import { onMounted, onUnmounted, reactive, ref, watchEffect } from 'vue';
 import { newId, nowIso } from '../../../extension/database/repository.js';
+import { repairSelectorsWithClientAi } from '../../../extension/aiClient.js';
+import { callBackendAiTask } from '../services/backendAiClient.js';
 import { callExtension } from '../services/bridge.js';
-import { formatDateTime, isSafeHttpUrl } from '../utils/helpers.js';
+import { formatDateTime, isSafeHttpUrl, toStringArray } from '../utils/helpers.js';
 import { logger } from '../services/logger.js';
 import { useAppStore } from '../stores/appStore.js';
-import { toStringArray } from '../utils/helpers.js';
 
 const store = useAppStore();
 const editingJobId = ref(null);
@@ -282,6 +310,8 @@ const statusMsg = ref('');
 const saving = ref(false);
 const expandedBatches = ref(new Set());
 const selectorMapChoices = reactive({});
+const aiFieldProposals = reactive({});
+const repairingItemKey = ref('');
 
 const FORM_SELECTOR_TARGETS = [
     { code: 'form_first_name', label: 'First Name' },
@@ -509,6 +539,76 @@ async function saveLoggedSelectorMapping(batchId, vacancyId, idx, selectorString
         store.notify(`Saved selector "${selectorString}" for ${elementCode}.`, 'success');
     } catch (err) {
         logger.error('JobsPage.saveLoggedSelectorMapping', err);
+        store.notify(err.message, 'error');
+    }
+}
+
+async function askAiToMapFields(batchId, item) {
+    const key = `${batchId}:${item.vacancy_id}`;
+    const url = vacancyUrl(item.vacancy_id);
+    const host = url ? new URL(url).hostname : 'unknown';
+    repairingItemKey.value = key;
+    try {
+        const snippet = JSON.stringify(item.unmapped_fields || []);
+        const useBackend = store.settings.use_backend_ai !== false && !store.settings.private_use_only;
+        let proposals = [];
+        let modelUsed = '';
+        if (useBackend) {
+            const res = await callBackendAiTask(store.settings.server_base_url, '/api/ai/selector-help', {
+                platformCode: host,
+                failingFields: (item.unmapped_fields || []).map((f) => f.descriptor || f.name || f.tag),
+                currentSelectors: {},
+                domSnippet: snippet,
+            });
+            proposals = res?.structuredOutput?.proposals || [];
+            modelUsed = res?.modelUsed || 'backend-ai';
+            await store.recordAiCall({
+                id: res.callId,
+                task_type: 'selector_help',
+                execution_path: 'backend',
+                model_used: modelUsed,
+                template_code: 'selector_repair',
+                user_prompt: `Map ${item.unmapped_fields?.length || 0} form fields on ${host}`,
+                target_id: item.vacancy_id,
+                response_text: res.responseText,
+            });
+        } else {
+            const res = await repairSelectorsWithClientAi({
+                platformCode: host,
+                failingFields: (item.unmapped_fields || []).map((f) => f.descriptor || f.name || f.tag),
+                currentSelectors: {},
+                domSnippet: snippet,
+                requestConsentFn: () => store.requestAiConsent('Client AI Provider'),
+            });
+            proposals = res.proposals || [];
+            modelUsed = res.model;
+            await store.recordAiCall({
+                task_type: 'selector_help',
+                execution_path: 'client_direct',
+                model_used: modelUsed,
+                template_code: 'selector_repair',
+                user_prompt: `Map ${item.unmapped_fields?.length || 0} form fields on ${host}`,
+                target_id: item.vacancy_id,
+                response_text: JSON.stringify(proposals),
+            });
+        }
+        aiFieldProposals[key] = proposals;
+        store.notify(`AI proposed ${proposals.length} selector mapping(s) via ${modelUsed}.`, 'info');
+    } catch (err) {
+        logger.error('JobsPage.askAiToMapFields', err);
+        store.notify(err.message, 'error');
+    } finally {
+        repairingItemKey.value = '';
+    }
+}
+
+async function saveAiProposedSelector(vacancyId, prop) {
+    const url = vacancyUrl(vacancyId);
+    if (!url || !prop?.target || !prop?.selector) return;
+    try {
+        await store.saveFormSelectorMapping(url, prop.target, prop.selector);
+        store.notify(`Saved selector "${prop.selector}" for ${prop.target}.`, 'success');
+    } catch (err) {
         store.notify(err.message, 'error');
     }
 }

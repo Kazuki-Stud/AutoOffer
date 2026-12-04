@@ -4,6 +4,7 @@ import { db } from '../../../extension/database/database.js';
 import { migrateLegacySecrets, saveAiConfiguration } from '../../../extension/database/crypto.js';
 import {
     addVacanciesToBlacklist,
+    clearAiCallHistory,
     clearDraftApplications,
     clearVacancyBlacklist,
     createApplication,
@@ -18,16 +19,19 @@ import {
     getSetting,
     hasAiConsent,
     isUrlBlacklisted,
+    listAiCallHistory,
     newId,
     nowIso,
     recordAiConsent,
     removeBlacklistByUrl,
     removeBlacklistEntry,
+    saveAiCallHistoryEntry,
     saveVacancy,
     setActiveAiConfiguration,
     setApplicationStatus,
     setDefaultProfile,
     setSetting,
+    updateAiHistoryFeedback,
 } from '../../../extension/database/repository.js';
 import { seedDatabase } from '../../../extension/database/seed.js';
 import { KNOWN_SKILLS } from '../models/constants.js';
@@ -49,11 +53,26 @@ const SKILL_PATTERNS = KNOWN_SKILLS.map((name) => {
     return [name, new RegExp(`(?<![a-z0-9+#.])${esc}(?![a-z0-9+#.])`, 'i')];
 });
 
+function loadStoredAiPreferences() {
+    try {
+        const parsed = JSON.parse(localStorage.getItem('ao_ai_preferences') || '{}');
+        return {
+            formality: ['formal', 'balanced', 'concise'].includes(parsed?.formality) ? parsed.formality : 'formal',
+            responseLength: ['short', 'medium', 'detailed'].includes(parsed?.responseLength) ? parsed.responseLength : 'medium',
+            technicalLevel: ['junior', 'middle', 'senior', 'lead'].includes(parsed?.technicalLevel) ? parsed.technicalLevel : 'middle',
+            language: typeof parsed?.language === 'string' && parsed.language.trim() ? parsed.language.trim().slice(0, 16) : 'en',
+        };
+    } catch {
+        return { formality: 'formal', responseLength: 'medium', technicalLevel: 'middle', language: 'en' };
+    }
+}
+
 export const useAppStore = defineStore('app', {
     state: () => ({
             theme: localStorage.getItem('ao_theme') === 'light' ? 'light' : 'dark',
             uiScale: Number(localStorage.getItem('ao_ui_scale')) || 100,
             uiDensity: localStorage.getItem('ao_ui_density') === 'compact' ? 'compact' : 'comfortable',
+            aiPreferences: loadStoredAiPreferences(),
             extensionId: localStorage.getItem('autooffer_extension_id') || '',
         isExtensionConnected: false,
         syncStatusText: 'Ready',
@@ -87,6 +106,7 @@ export const useAppStore = defineStore('app', {
         autoapplyJobs: [],
         blacklist: [],
         aiConfigs: [],
+        aiHistory: [],
         aiConsent: { consented: false, givenAt: null },
 
         activeProfileId: null,
@@ -96,6 +116,7 @@ export const useAppStore = defineStore('app', {
         settings: {
             server_base_url: 'http://localhost:8080',
             private_use_only: false,
+            use_backend_ai: true,
             auto_sync_pwa_on_grab: true,
             submission_mode: 'semi_automated',
             autoapply_speed_preset: 'balanced',
@@ -157,6 +178,11 @@ export const useAppStore = defineStore('app', {
             this.uiDensity = clean;
             document.documentElement.setAttribute('data-density', clean);
             localStorage.setItem('ao_ui_density', clean);
+        },
+        setAiPreferences(patch = {}) {
+            const next = { ...this.aiPreferences, ...patch };
+            this.aiPreferences = next;
+            localStorage.setItem('ao_ai_preferences', JSON.stringify(next));
         },
         resolveSourceLabel(item) {
             const plat = item.platform_id ? this.platformsMap.get(item.platform_id) : null;
@@ -670,6 +696,7 @@ export const useAppStore = defineStore('app', {
             this.settings = {
                 server_base_url: (await getSetting('server_base_url')) || 'http://localhost:8080',
                 private_use_only: Boolean(await getSetting('private_use_only')),
+                use_backend_ai: (await getSetting('use_backend_ai')) !== false,
                 auto_sync_pwa_on_grab: (await getSetting('auto_sync_pwa_on_grab')) !== false,
                 submission_mode: (await getSetting('submission_mode')) || 'semi_automated',
                 autoapply_speed_preset: (await getSetting('autoapply_speed_preset')) || 'balanced',
@@ -712,6 +739,49 @@ export const useAppStore = defineStore('app', {
                 consented: await hasAiConsent(),
                 givenAt: await getSetting('ai_consent_given_at'),
             };
+            await this.loadAiHistory();
+        },
+
+        async loadAiHistory() {
+            if (this.isExtensionConnected) {
+                try {
+                    const remote = await callExtension('get_ai_history', { limit: 100 });
+                    if (Array.isArray(remote)) {
+                        this.aiHistory = remote;
+                        return;
+                    }
+                } catch (err) {
+                    logger.warn('appStore.loadAiHistory', 'Extension AI history load failed; using local cache', err);
+                }
+            }
+            this.aiHistory = await listAiCallHistory({ limit: 100 });
+        },
+
+        async recordAiCall(entry) {
+            const saved = await saveAiCallHistoryEntry(entry);
+            if (this.isExtensionConnected) {
+                await callExtension('save_ai_history', { entry: saved }).catch((err) => {
+                    logger.warn('appStore.recordAiCall', 'Extension AI history sync failed', err);
+                });
+            }
+            await this.loadAiHistory();
+            return saved;
+        },
+
+        async submitAiFeedback(item, rating) {
+            await updateAiHistoryFeedback(item.id, rating);
+            if (this.isExtensionConnected) {
+                await callExtension('update_ai_history_feedback', { id: item.id, rating }).catch(() => {});
+            }
+            await this.loadAiHistory();
+        },
+
+        async clearAiHistory() {
+            await clearAiCallHistory();
+            if (this.isExtensionConnected) {
+                await callExtension('clear_ai_history').catch(() => {});
+            }
+            this.aiHistory = [];
         },
 
         async saveAiConfig(cfg) {

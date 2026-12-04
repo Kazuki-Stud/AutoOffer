@@ -6,9 +6,9 @@
 #       Use -f docker-compose.yml -f docker-compose.prod.yml for full production,
 #       or -f docker-compose.prod-lite.yml for lightweight 2-container production.
 services:
-  # Primary OLTP relational registry (PostgreSQL 16.6 Alpine, RBAC roles)
+  # Primary OLTP & pgvector RAG registry (PostgreSQL 16 + pgvector, RBAC roles)
   postgres:
-    image: postgres:16.6-alpine
+    image: pgvector/pgvector:pg16
     container_name: autooffer-postgres
     restart: unless-stopped
     command: ["postgres", "-c", "shared_buffers=48MB", "-c", "work_mem=2MB", "-c", "max_connections=50"]
@@ -20,9 +20,10 @@ services:
       DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD}
       DB_APP_USER: ${DB_APP_USER}
       DB_APP_PASSWORD: ${DB_APP_PASSWORD}
+    entrypoint: ["sh", "-c", "mkdir -p /docker-entrypoint-initdb.d && for f in /opt/pg-init/*; do [ -f \"$$f\" ] && tr -d '\\r' < \"$$f\" > \"/docker-entrypoint-initdb.d/$$(basename \"$$f\")\" && chmod +x \"/docker-entrypoint-initdb.d/$$(basename \"$$f\")\"; done; exec docker-entrypoint.sh \"$$@\"", "--"]
     volumes:
       - pg_data:/var/lib/postgresql/data
-      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./docker/postgres/init:/opt/pg-init:ro
     networks:
       - db-internal
     healthcheck:
@@ -51,6 +52,7 @@ services:
       - ch_data:/var/lib/clickhouse
       - ./docker/clickhouse/init:/docker-entrypoint-initdb.d:ro
       - ./docker/clickhouse/config/listen.xml:/etc/clickhouse-server/config.d/listen.xml:ro
+      - ./docker/clickhouse/config/low-memory.xml:/etc/clickhouse-server/config.d/low-memory.xml:ro
     networks:
       - db-internal
     healthcheck:
@@ -63,7 +65,7 @@ services:
       resources:
         limits:
           cpus: "0.75"
-          memory: 384M
+          memory: 640M
 
   # Ephemeral in-memory LRU cache (Redis 7.4 Alpine, no disk persistence)
   redis:
@@ -121,6 +123,24 @@ services:
       CH_DB: ${CH_DB}
       CH_USER: ${CH_USER}
       CH_PASSWORD: ${CH_PASSWORD}
+      AI_ENABLED: ${AI_ENABLED:-true}
+      LLM_PRIMARY_PROVIDER: ${LLM_PRIMARY_PROVIDER:-openai}
+      LLM_PRIMARY_MODEL: ${LLM_PRIMARY_MODEL:-gpt-4o-mini}
+      LLM_PRIMARY_URL: ${LLM_PRIMARY_URL:-https://api.openai.com/v1/chat/completions}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_FAST_PROVIDER: ${LLM_FAST_PROVIDER:-openai}
+      LLM_FAST_MODEL: ${LLM_FAST_MODEL:-gpt-4o-mini}
+      LLM_FAST_URL: ${LLM_FAST_URL:-https://api.openai.com/v1/chat/completions}
+      LLM_FAST_API_KEY: ${LLM_FAST_API_KEY:-}
+      LLM_FALLBACK_PROVIDER: ${LLM_FALLBACK_PROVIDER:-ollama}
+      LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-llama3.2}
+      LLM_FALLBACK_URL: ${LLM_FALLBACK_URL:-http://localhost:11434/api/chat}
+      LLM_FALLBACK_API_KEY: ${LLM_FALLBACK_API_KEY:-}
+      LLM_EMBEDDING_MODEL: ${LLM_EMBEDDING_MODEL:-text-embedding-3-small}
+      LLM_EMBEDDING_URL: ${LLM_EMBEDDING_URL:-https://api.openai.com/v1/embeddings}
+      AI_RATE_LIMIT_PER_MIN: ${AI_RATE_LIMIT_PER_MIN:-20}
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-25000}
+      AI_KB_EXTERNAL_DIR: ${AI_KB_EXTERNAL_DIR:-}
     networks:
       - db-internal
       - monitoring-internal

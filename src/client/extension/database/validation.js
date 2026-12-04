@@ -147,6 +147,18 @@ export const RULES = {
     source_host: str(255),
     created_at: iso(true),
   },
+  ai_call_history: {
+    id: uuid(true),
+    task_type: str(32, true, 1),
+    execution_path: str(32, true, 1),
+    model_used: str(120, true, 1),
+    template_code: str(64),
+    user_prompt: text(),
+    target_id: str(255),
+    response_text: text(true),
+    diff_summary: text(),
+    created_at: iso(true),
+  },
 };
 
 const PLAIN_SECRET_FIELDS = {
@@ -157,6 +169,7 @@ const PLAIN_SECRET_FIELDS = {
 
 const SETTING_RULES = {
   private_use_only:                     (v) => typeof v === 'boolean',
+  use_backend_ai:                       (v) => typeof v === 'boolean',
   auto_sync_pwa_on_grab:                (v) => typeof v === 'boolean',
   submission_mode:                      (v) => ENUMS.submission_mode.includes(v),
   selector_poll_interval_min:           (v) => Number.isInteger(v) && v >= 1 && v <= 60,

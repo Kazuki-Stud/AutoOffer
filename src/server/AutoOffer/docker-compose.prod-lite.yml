@@ -4,7 +4,7 @@
 #   docker compose -f docker-compose.prod-lite.yml up -d
 services:
   postgres:
-    image: postgres:16.6-alpine
+    image: pgvector/pgvector:pg16
     container_name: autooffer-postgres
     restart: unless-stopped
     command: ["postgres", "-c", "shared_buffers=48MB", "-c", "work_mem=2MB", "-c", "max_connections=30"]
@@ -20,9 +20,10 @@ services:
       - db_superuser_password
       - db_migrator_password
       - db_app_password
+    entrypoint: ["sh", "-c", "mkdir -p /docker-entrypoint-initdb.d && for f in /opt/pg-init/*; do [ -f \"$$f\" ] && tr -d '\\r' < \"$$f\" > \"/docker-entrypoint-initdb.d/$$(basename \"$$f\")\" && chmod +x \"/docker-entrypoint-initdb.d/$$(basename \"$$f\")\"; done; exec docker-entrypoint.sh \"$$@\"", "--"]
     volumes:
       - pg_data:/var/lib/postgresql/data
-      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./docker/postgres/init:/opt/pg-init:ro
     networks:
       - db-internal
     healthcheck:
@@ -70,11 +71,13 @@ services:
       CH_DB: ${CH_DB:-autooffer_olap}
       CH_USER: ${CH_USER:-autooffer_etl}
       CH_PASSWORD: disabled
+      LLM_API_KEY_FILE: /run/secrets/llm_api_key
     secrets:
       - db_app_password
       - db_migrator_password
       - jwt_secret
       - device_token_pepper
+      - llm_api_key
     networks:
       - db-internal
       - app-public
@@ -111,3 +114,5 @@ secrets:
     file: ./secrets/jwt_secret.txt
   device_token_pepper:
     file: ./secrets/device_token_pepper.txt
+  llm_api_key:
+    file: ./secrets/llm_api_key.txt

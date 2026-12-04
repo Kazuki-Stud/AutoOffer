@@ -187,6 +187,23 @@ npm run build      # outputs unpacked build to src/client/extension/dist
 
 ---
 
+## AI Assistant / Domain Copilot Documentation (Evaluation Artifacts)
+
+* **AI Assistant Criterion (ADR, Architecture, Model Choice, Checklist, Benchmarks):** [`docs/02-technical/ai-assistant.md`](docs/02-technical/ai-assistant.md)
+* **Prompt Engineering, User Guide & 12 Example Dialogs:** [`docs/ai/prompt-engineering-and-dialogs.md`](docs/ai/prompt-engineering-and-dialogs.md)
+* **Markdown RAG Knowledge Base:** [`src/server/AutoOffer/main/resources/ai/kb/README.md`](src/server/AutoOffer/main/resources/ai/kb/README.md)
+
+| Requirement | Where Implemented | How to Verify |
+| :--- | :--- | :--- |
+| **Multi-layer AI Architecture (`UI -> Backend -> LLM API`) + Server-Optional Bypass** | `AiTaskController.java`, `AiOrchestratorService.java`, `ModelRouter.java`, `LlmGateway.java`, `backendAiClient.js`, `aiClient.js` | `./gradlew check` (`AiCoreUnitTests`, `AiContextAndCoverageTests`) & toggle `use_backend_ai` in PWA Settings |
+| **System Prompt + 5 Scenario Templates + Injection & Rate-Limit Guardrails** | `V6__ai_orchestrator_schema.sql`, `AiInputGuardrail.java`, `AiRateLimiter.java`, `docs/ai/prompt-engineering-and-dialogs.md` | `AiCoreUnitTests.guardrail_*`, `PostgresGrantsAndLiquibaseIntegrationTest` (`400 PROMPT_INJECTION_BLOCKED`, `429`) |
+| **Multi-Model Routing, Fallback & Cost Tracking** | `ModelRouter.java` (`fastModel` vs `primaryModel` + `fallbackModel`), `AiProperties.java` | `AiCoreUnitTests.llmClientsAndRouter_routeFastAndPrimaryAndFallbackOnError` |
+| **RAG (`pgvector` + Markdown `.md` Loader) & Precision/Recall Metrics** | `docker-compose.yml` (`pgvector/pgvector:pg16`), `MarkdownKbIngestionService.java`, `RagSearchService.java`, `main/resources/ai/kb/` | `AiBenchmarkAndConcurrencyTests.ragEvaluationBenchmark_*` & `PostgresGrantsAndLiquibaseIntegrationTest` |
+| **5 Domain Tools (PG, ClickHouse, RAG)** | `AiToolRegistry.java` (`search_public_vacancies`, `get_skill_demand_analytics`, `get_salary_benchmarks`, `search_markdown_kb`, `lookup_registry_selectors`) | `AiContextAndCoverageTests` & `AiCoreUnitTests` |
+| **Preprocessing, Postprocessing, Session Compression & AI History (`/ai-history`)** | `AiPreprocessingService.java`, `AiPostprocessingService.java`, `AiContextService.java`, `AiHistoryPage.vue` | `npx vitest run tests/phase5.spec.js` & `npm run test:e2e` |
+| **CV Tailoring + Exact Diff/Drift, Selector Repair Diff & Local Document Rebuild** | `ReviewApplyPage.vue`, `textDiff.js`, `documentExtractor.js`, `documentTemplates.js`, `JobsPage.vue`, `popup.js` | `npx vitest run tests/phase4.spec.js tests/phase5.spec.js` |
+| **Monitoring, Structured JSON Logs & Virtual Thread Concurrency (`>= 10` users)** | `AiMetricsService.java`, `logback/production.xml`, `alerts.yml`, `autooffer-overview.json`, `application.yaml` | `AiBenchmarkAndConcurrencyTests.concurrentVirtualThreads_*`, `/actuator/prometheus`, Grafana `:3000` |
+
 ## API Documentation (Evaluation Artifacts)
 
 * **API Documentation Criterion (ADR, Strategy, Diagrams, Checklist):** [`docs/02-technical/api.md`](docs/02-technical/api.md)

@@ -33,6 +33,12 @@ export const routes = [
         meta: { label: 'Jobs & Automation' },
     },
     {
+        path: '/ai-history',
+        name: 'ai-history',
+        component: () => import('../pages/AiHistoryPage.vue'),
+        meta: { label: 'AI History' },
+    },
+    {
         path: '/profile',
         name: 'profile',
         component: () => import('../pages/ProfilePage.vue'),

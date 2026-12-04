@@ -3,6 +3,7 @@ import { migrateLegacySecrets, saveAiConfiguration } from './database/crypto.js'
 import {
     addVacanciesToBlacklist,
     allowedSyncLevel,
+    clearAiCallHistory,
     clearDraftApplications,
     clearVacancyBlacklist,
     createApplication,
@@ -19,11 +20,13 @@ import {
     getSetting,
     hasAiConsent,
     isUrlBlacklisted,
+    listAiCallHistory,
     newId,
     nowIso,
     recordAiConsent,
     removeBlacklistEntry,
     rollbackSelector,
+    saveAiCallHistoryEntry,
     saveCoverLetter,
     saveMatchResult,
     saveVacancy,
@@ -32,16 +35,18 @@ import {
     setDefaultProfile,
     setSetting,
     SPEED_PRESET_TIMINGS,
+    updateAiHistoryFeedback,
 } from './database/repository.js';
 import { seedDatabase } from './database/seed.js';
 import { SETTING_KEYS } from './database/validation.js';
 import {
+    ensureRegisteredDevice,
     submitSelectorProposal,
     syncRegistrySelectors,
     syncVacancyToServer,
     syncWhitelist,
 } from './apiClient.js';
-import { evaluateVacancyMatch, generateCoverLetter } from './aiClient.js';
+import { evaluateVacancyMatch, generateCoverLetter, repairSelectorsWithClientAi } from './aiClient.js';
 
 const ELEMENT_TYPES = {
     CONTAINER:     '30000000-0000-4000-8000-000000000001',
@@ -1838,6 +1843,137 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         return true;
     }
 
+    if (request.action === 'ai_repair_platform_selectors') {
+        (async () => {
+            const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+            if (!activeTab?.id || !activeTab.url?.startsWith('http')) {
+                throw new Error('Open the target job board webpage in the active tab first.');
+            }
+            const domRes = await sendMessageEnsureContent(activeTab.id, { action: 'extract_sanitized_dom_snippet' });
+            const domSnippet = domRes?.snippet || '';
+            if (!domSnippet) {
+                throw new Error('Could not extract DOM snippet from the active tab.');
+            }
+            const currentSelectors = (await getSelectorsForHostname(request.hostname)) || {};
+            const useBackend = (await getSetting('use_backend_ai')) !== false && !(await getSetting('private_use_only'));
+
+            let proposals = [];
+            let modelUsed = '';
+            let executionPath = 'client_direct';
+
+            if (useBackend) {
+                try {
+                    const base = ((await getSetting('server_base_url')) || 'http://localhost:8080').replace(/\/+$/, '');
+                    const { pseudonymousId, token } = await ensureRegisteredDevice();
+                    const resp = await fetch(`${base}/api/ai/selector-help`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-Device-Id': pseudonymousId,
+                            Authorization: `Bearer ${token}`,
+                        },
+                        body: JSON.stringify({
+                            platformCode: request.hostname,
+                            failingFields: ['container', 'title', 'link', 'pagination', 'description'],
+                            currentSelectors,
+                            domSnippet,
+                            additionalPrompt: request.additionalPrompt || '',
+                        }),
+                    });
+                    if (!resp.ok) {
+                        throw new Error(`Backend AI error (${resp.status})`);
+                    }
+                    const data = await resp.json();
+                    proposals = Array.isArray(data?.structuredOutput?.proposals) ? data.structuredOutput.proposals : [];
+                    modelUsed = data?.modelUsed || 'backend-ai';
+                    executionPath = 'backend';
+                } catch (backendErr) {
+                    const clientFallback = await repairSelectorsWithClientAi({
+                        platformCode: request.hostname,
+                        failingFields: ['container', 'title', 'link', 'pagination', 'description'],
+                        currentSelectors,
+                        domSnippet,
+                        additionalPrompt: request.additionalPrompt || '',
+                    }).catch(() => { throw backendErr; });
+                    proposals = clientFallback.proposals;
+                    modelUsed = clientFallback.model;
+                }
+            } else {
+                const clientRes = await repairSelectorsWithClientAi({
+                    platformCode: request.hostname,
+                    failingFields: ['container', 'title', 'link', 'pagination', 'description'],
+                    currentSelectors,
+                    domSnippet,
+                    additionalPrompt: request.additionalPrompt || '',
+                });
+                proposals = clientRes.proposals;
+                modelUsed = clientRes.model;
+            }
+
+            const keyToTypeId = {
+                container: ELEMENT_TYPES.CONTAINER,
+                title: ELEMENT_TYPES.TITLE,
+                link: ELEMENT_TYPES.LINK,
+                pagination: ELEMENT_TYPES.PAGINATION,
+                description: ELEMENT_TYPES.DESCRIPTION,
+                company: ELEMENT_TYPES.COMPANY,
+            };
+
+            const proposedMap = { ...currentSelectors };
+            const diffs = [];
+            for (const p of proposals) {
+                const t = String(p?.target || '').toLowerCase();
+                const sel = String(p?.selector || '').trim();
+                if (!keyToTypeId[t] || !sel) continue;
+                proposedMap[t] = sel;
+                diffs.push({
+                    target: t,
+                    elementTypeId: keyToTypeId[t],
+                    oldSelector: currentSelectors[t] || '',
+                    newSelector: sel,
+                    reason: p.reason || '',
+                });
+            }
+
+            const validation = proposedMap.container && proposedMap.title && proposedMap.link
+                ? await sendMessageEnsureContent(activeTab.id, { action: 'validate_selectors', selectors: proposedMap })
+                : { isValid: false, error: 'Missing container, title, or link proposal.' };
+
+            await saveAiCallHistoryEntry({
+                task_type: 'selector_help',
+                execution_path: executionPath,
+                model_used: modelUsed || 'ai-selector-repair',
+                template_code: 'selector_repair',
+                user_prompt: request.additionalPrompt || `Repair selectors for ${request.hostname}`,
+                target_id: request.hostname,
+                response_text: JSON.stringify(diffs),
+                diff_summary: `${diffs.length} proposal(s), valid=${Boolean(validation?.isValid)}`,
+            });
+
+            sendResponse({
+                success: true,
+                diffs,
+                validation,
+                modelUsed,
+                executionPath,
+            });
+        })().catch((err) => sendResponse({ success: false, error: err.message }));
+        return true;
+    }
+
+    if (request.action === 'apply_repaired_selectors') {
+        (async () => {
+            for (const d of request.diffs || []) {
+                if (d.elementTypeId && d.newSelector) {
+                    await saveSpecificSelector(request.platformId, request.hostname, d.elementTypeId, d.newSelector, 'manual');
+                }
+            }
+            await notifyPwaTabsDataUpdated({ reason: 'selectors_updated' });
+            sendResponse({ success: true });
+        })().catch((err) => sendResponse({ success: false, error: err.message }));
+        return true;
+    }
+
     if (request.action === 'share_platform_selectors') {
         (async () => {
             const rows = (await db.selectors.where('is_active').equals(1).toArray())
@@ -2713,6 +2849,34 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
             code: err.code || 'AI_ERROR',
             message: err.message,
         }));
+        return true;
+    }
+
+    if (request.action === 'get_ai_history') {
+        listAiCallHistory({ taskType: request.taskType || null, limit: request.limit || 100 })
+            .then((rows) => sendResponse({ status: 'success', data: rows }))
+            .catch((err) => sendResponse({ status: 'error', message: err.message }));
+        return true;
+    }
+
+    if (request.action === 'save_ai_history') {
+        saveAiCallHistoryEntry(request.entry || {})
+            .then((saved) => sendResponse({ status: 'success', data: saved }))
+            .catch((err) => sendResponse({ status: 'error', message: err.message }));
+        return true;
+    }
+
+    if (request.action === 'update_ai_history_feedback') {
+        updateAiHistoryFeedback(request.id, request.rating)
+            .then((ok) => sendResponse({ status: 'success', data: { updated: ok } }))
+            .catch((err) => sendResponse({ status: 'error', message: err.message }));
+        return true;
+    }
+
+    if (request.action === 'clear_ai_history') {
+        clearAiCallHistory()
+            .then(() => sendResponse({ status: 'success' }))
+            .catch((err) => sendResponse({ status: 'error', message: err.message }));
         return true;
     }
 

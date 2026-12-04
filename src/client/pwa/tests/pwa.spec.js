@@ -65,7 +65,7 @@ describe('PWA Vue Components & Services (Real Backend)', () => {
         expect(wrapper.find('.hub-badge').text()).toBe('Extension Disconnected');
         await wrapper.setProps({ connected: true });
         expect(wrapper.find('.hub-badge').text()).toBe('Extension Connected');
-        expect(wrapper.findAll('.pwa-nav-btn')).toHaveLength(5);
+        expect(wrapper.findAll('.pwa-nav-btn')).toHaveLength(6);
         await wrapper.find('.theme-toggle-pill').trigger('click');
         expect(wrapper.emitted('toggle-theme')).toHaveLength(1);
     });

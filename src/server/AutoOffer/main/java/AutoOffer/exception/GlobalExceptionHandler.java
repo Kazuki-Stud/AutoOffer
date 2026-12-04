@@ -1,5 +1,8 @@
 package AutoOffer.exception;
 
+import AutoOffer.ai.exception.AiGuardrailException;
+import AutoOffer.ai.exception.AiProviderException;
+import AutoOffer.ai.exception.AiRateLimitException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
@@ -63,6 +66,24 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponseBody> handleAccessDenied(AccessDeniedException ex) {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
         .body(ErrorResponseBody.of(403, ErrorCode.FORBIDDEN, "Access denied"));
+    }
+
+    @ExceptionHandler(AiGuardrailException.class)
+    public ResponseEntity<ErrorResponseBody> handleAiGuardrail(AiGuardrailException ex) {
+        return ResponseEntity.badRequest()
+                .body(ErrorResponseBody.of(400, ex.getErrorCode(), ex.getMessage()));
+    }
+
+    @ExceptionHandler(AiRateLimitException.class)
+    public ResponseEntity<ErrorResponseBody> handleAiRateLimit(AiRateLimitException ex) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .body(ErrorResponseBody.of(429, ErrorCode.RATE_LIMIT_EXCEEDED, ex.getMessage()));
+    }
+
+    @ExceptionHandler(AiProviderException.class)
+    public ResponseEntity<ErrorResponseBody> handleAiProvider(AiProviderException ex) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(ErrorResponseBody.of(503, ErrorCode.AI_PROVIDER_UNAVAILABLE, ex.getMessage()));
     }
 
     @ExceptionHandler(DataAccessException.class)

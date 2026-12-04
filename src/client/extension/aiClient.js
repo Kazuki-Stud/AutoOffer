@@ -224,26 +224,47 @@ if (raw.endsWith('/v1')) return `${raw}/chat/completions`;
 return `${raw}/v1/chat/completions`;
 }
 
-async function callGeminiChat(cfg, apiKey, { systemPrompt, userPrompt, expectJson = false }) {
-if (!apiKey || !apiKey.trim()) {
-throw new Error('Gemini API key is required.');
+export function supportsClientVisionModel(cfg) {
+    if (!cfg || cfg.provider_name === 'local_cosine') return false;
+    const model = String(cfg.model_name || '').toLowerCase();
+    return cfg.provider_name === 'gemini'
+        || model.includes('gpt-4o')
+        || model.includes('gpt-4.1')
+        || model.includes('vision')
+        || model.includes('llava')
+        || model.includes('qwen2.5-vl')
+        || model.includes('gemma3');
 }
-const endpoint = resolveGeminiEndpoint(cfg);
-const body = {
-system_instruction: {
-parts: [{ text: systemPrompt }],
-},
-contents: [
-{
-role: 'user',
-parts: [{ text: userPrompt }],
-},
-],
-generationConfig: {
-temperature: 0.25,
-...(expectJson ? { responseMimeType: 'application/json' } : {}),
-},
-};
+
+async function callGeminiChat(cfg, apiKey, { systemPrompt, userPrompt, expectJson = false, imageAttachment = null }) {
+    if (!apiKey || !apiKey.trim()) {
+        throw new Error('Gemini API key is required.');
+    }
+    const endpoint = resolveGeminiEndpoint(cfg);
+    const userParts = [{ text: userPrompt }];
+    if (imageAttachment?.base64Data) {
+        userParts.push({
+            inline_data: {
+                mime_type: imageAttachment.mimeType || 'image/png',
+                data: imageAttachment.base64Data,
+            },
+        });
+    }
+    const body = {
+        system_instruction: {
+            parts: [{ text: systemPrompt }],
+        },
+        contents: [
+            {
+                role: 'user',
+                parts: userParts,
+            },
+        ],
+        generationConfig: {
+            temperature: 0.25,
+            ...(expectJson ? { responseMimeType: 'application/json' } : {}),
+        },
+    };
 
     const res = await fetch(endpoint, {
         method: 'POST',
@@ -270,11 +291,11 @@ temperature: 0.25,
     return content;
 }
 
-async function callLlmChat(cfg, { systemPrompt, userPrompt, expectJson = false }) {
-const apiKey = cfg.id ? await readAiApiKey(cfg.id).catch(() => null) : null;
-if (isGeminiProvider(cfg)) {
-return callGeminiChat(cfg, apiKey, { systemPrompt, userPrompt, expectJson });
-}
+async function callLlmChat(cfg, { systemPrompt, userPrompt, expectJson = false, imageAttachment = null }) {
+    const apiKey = cfg.id ? await readAiApiKey(cfg.id).catch(() => null) : null;
+    if (isGeminiProvider(cfg)) {
+        return callGeminiChat(cfg, apiKey, { systemPrompt, userPrompt, expectJson, imageAttachment });
+    }
 
     const endpoint = resolveChatEndpoint(cfg);
     const isOllamaNative = endpoint.endsWith('/api/chat');
@@ -284,13 +305,31 @@ return callGeminiChat(cfg, apiKey, { systemPrompt, userPrompt, expectJson });
         headers.Authorization = `Bearer ${apiKey.trim()}`;
     }
 
+    let userMessage;
+    if (imageAttachment?.base64Data) {
+        if (isOllamaNative) {
+            userMessage = { role: 'user', content: userPrompt, images: [imageAttachment.base64Data] };
+        } else {
+            const mime = imageAttachment.mimeType || 'image/png';
+            userMessage = {
+                role: 'user',
+                content: [
+                    { type: 'text', text: userPrompt },
+                    { type: 'image_url', image_url: { url: `data:${mime};base64,${imageAttachment.base64Data}` } },
+                ],
+            };
+        }
+    } else {
+        userMessage = { role: 'user', content: userPrompt };
+    }
+
     const body = isOllamaNative
         ? {
             model: cfg.model_name,
             stream: false,
             messages: [
                 { role: 'system', content: systemPrompt },
-                { role: 'user', content: userPrompt },
+                userMessage,
             ],
             ...(expectJson ? { format: 'json' } : {}),
         }
@@ -299,7 +338,7 @@ return callGeminiChat(cfg, apiKey, { systemPrompt, userPrompt, expectJson });
             temperature: 0.25,
             messages: [
                 { role: 'system', content: systemPrompt },
-                { role: 'user', content: userPrompt },
+                userMessage,
             ],
         };
 
@@ -416,6 +455,8 @@ export async function generateCoverLetter(vacancy, resume, {
     existingDraftId = null,
     isDirty = false,
     confirmOverwriteFn = null,
+    templateStyle = 'formal_corporate',
+    additionalPrompt = '',
 } = {}) {
     if (!vacancy?.id || !resume?.id) {
         throw new Error('Vacancy and resume are required to generate a cover letter.');
@@ -450,11 +491,16 @@ export async function generateCoverLetter(vacancy, resume, {
         const tpl = await db.prompt_templates.where('code').equals('cover_letter').first();
         const systemPrompt = tpl?.system_prompt
             || 'You write a concise formal cover letter that refers to the vacancy responsibilities and the candidate achievements.';
-        const userPrompt = renderTemplate(
+        const basePrompt = renderTemplate(
             tpl?.user_prompt_template
             || 'Vacancy:\n{{vacancy}}\n\nCandidate summary:\n{{resume_summary}}\n\nWrite the letter.',
             { vacancy: vacText, resume_summary: resText }
         );
+        const extra = [
+            templateStyle ? `Template Style: ${templateStyle}` : null,
+            additionalPrompt?.trim() ? `Additional Instructions: ${sanitizeTextForAi(additionalPrompt, personalData)}` : null,
+        ].filter(Boolean).join('\n');
+        const userPrompt = extra ? `${basePrompt}\n\n${extra}` : basePrompt;
         generatedText = await callLlmChat(cfg, { systemPrompt, userPrompt, expectJson: false });
     }
 
@@ -471,4 +517,136 @@ export async function generateCoverLetter(vacancy, resume, {
         plain_text: generatedText,
         skill_ids: Array.isArray(resume.skill_ids) ? resume.skill_ids : [],
     });
+}
+
+/**
+ * Client-side-only multimodal Vision analysis using the user's own configured model.
+ * Never transmits image data to the AutoOffer backend server.
+ */
+export async function analyzeImageWithClientModel({
+    imageBase64,
+    mimeType = 'image/png',
+    systemPrompt = 'You inspect screenshots of job postings or application forms and extract structured job/selector data.',
+    userPrompt,
+    expectJson = false,
+    requestConsentFn = null,
+    configOverride = null,
+} = {}) {
+    if (!imageBase64) {
+        throw new Error('Image data is required.');
+    }
+    const cfg = configOverride || await getActiveAiConfiguration();
+    if (!cfg || cfg.provider_name === 'local_cosine') {
+        throw new Error('Configure a client-side Vision-capable BYOK or local Ollama Vision model in Settings to analyze images.');
+    }
+    await ensureConsentIfRemote(cfg, requestConsentFn);
+    const content = await callLlmChat(cfg, {
+        systemPrompt,
+        userPrompt: String(userPrompt || 'Analyze this image.'),
+        expectJson,
+        imageAttachment: { base64Data: imageBase64, mimeType },
+    });
+    return {
+        model: cfg.model_name,
+        provider: cfg.provider_name,
+        content,
+        structured: expectJson ? extractJsonObject(content) : null,
+    };
+}
+
+/**
+ * Client-side CV tailoring with enhancement strategy & optional additional user prompt.
+ */
+export async function tailorResumeWithClientAi(vacancy, resume, {
+    strategy = 'add_same_skill_bullets',
+    additionalPrompt = '',
+    personalData = null,
+    requestConsentFn = null,
+    configOverride = null,
+} = {}) {
+    if (!vacancy?.id || !resume?.id) {
+        throw new Error('Vacancy and resume are required for CV tailoring.');
+    }
+    const cfg = configOverride || await getActiveAiConfiguration();
+    const vacText = buildMinimizedVacancyPayload(vacancy, personalData);
+    const { text: resText, skillNames } = await buildMinimizedResumePayload(resume, personalData);
+
+    if (!cfg || cfg.provider_name === 'local_cosine') {
+        const local = computeLocalCosineMatch(vacancy, skillNames, resText);
+        const original = String(resume.plain_text || '').trim();
+        const extraBullets = local.matched_skills.length
+            ? `\n• Applied ${local.matched_skills.slice(0, 4).join(', ')} in production projects aligned with ${vacancy.full_position_name || 'the target role'}.`
+            : '';
+        return {
+            tailored_summary: resume.summary || `Experienced professional aligned with ${vacancy.full_position_name || 'target role'}.`,
+            added_bullets: extraBullets ? [extraBullets.trim()] : [],
+            tailored_plain_text: `${original}${extraBullets}`.trim(),
+            change_rationale: [`Local cosine strategy (${strategy}) highlighted existing overlapping skills.`],
+            model: 'local-cosine',
+            provider: 'local_cosine',
+        };
+    }
+
+    await ensureConsentIfRemote(cfg, requestConsentFn);
+    const systemPrompt = 'You tailor a candidate resume to a vacancy according to the requested strategy without fabricating experience. Return valid JSON {"tailored_summary":"","added_bullets":[],"tailored_plain_text":"","change_rationale":[]}.';
+    const cleanAdd = sanitizeTextForAi(additionalPrompt, personalData);
+    const userPrompt = [
+        `Enhancement Strategy: ${strategy}`,
+        `Vacancy:\n${vacText}`,
+        `Original Resume:\n${resText}`,
+        cleanAdd ? `Additional User Instructions:\n${cleanAdd}` : null,
+    ].filter(Boolean).join('\n\n');
+
+    const raw = await callLlmChat(cfg, { systemPrompt, userPrompt, expectJson: true });
+    const parsed = extractJsonObject(raw);
+    return {
+        tailored_summary: String(parsed?.tailored_summary || resume.summary || '').trim(),
+        added_bullets: Array.isArray(parsed?.added_bullets) ? parsed.added_bullets.map(String) : [],
+        tailored_plain_text: String(parsed?.tailored_plain_text || resume.plain_text || '').trim(),
+        change_rationale: Array.isArray(parsed?.change_rationale) ? parsed.change_rationale.map(String) : [],
+        model: cfg.model_name || 'client-ai',
+        provider: cfg.provider_name || 'openai',
+    };
+}
+
+/**
+ * Client-side AI selector repair for outdated scraping selectors or unmapped application form fields.
+ */
+export async function repairSelectorsWithClientAi({
+    platformCode,
+    failingFields = [],
+    currentSelectors = {},
+    domSnippet,
+    additionalPrompt = '',
+    imageAttachment = null,
+    requestConsentFn = null,
+    configOverride = null,
+} = {}) {
+    const cfg = configOverride || await getActiveAiConfiguration();
+    if (!cfg || cfg.provider_name === 'local_cosine') {
+        throw new Error('Configure an AI provider in Settings (or enable Backend AI) to run AI selector repair.');
+    }
+    await ensureConsentIfRemote(cfg, requestConsentFn);
+    const systemPrompt = 'You analyze sanitized HTML snippets and failing job-board or form selectors. Return ONLY valid JSON {"proposals":[{"target":"","kind":"css","selector":"","confidence":0.0,"reason":""}]}. Never include javascript:, <script, or URLs.';
+    const userPrompt = [
+        `Platform: ${platformCode || 'unknown'}`,
+        `Failing Fields: ${failingFields.join(', ') || 'container, title, link'}`,
+        `Current Selectors: ${JSON.stringify(currentSelectors || {})}`,
+        `Sanitized HTML Snippet:\n${String(domSnippet || '').slice(0, 9000)}`,
+        additionalPrompt ? `Additional Instructions: ${additionalPrompt}` : null,
+    ].filter(Boolean).join('\n\n');
+
+    const raw = await callLlmChat(cfg, {
+        systemPrompt,
+        userPrompt,
+        expectJson: true,
+        imageAttachment,
+    });
+    const parsed = extractJsonObject(raw);
+    const proposals = Array.isArray(parsed?.proposals) ? parsed.proposals : [];
+    return {
+        proposals,
+        model: cfg.model_name || 'client-ai',
+        provider: cfg.provider_name || 'openai',
+    };
 }

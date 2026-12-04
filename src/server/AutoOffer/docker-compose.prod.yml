@@ -36,12 +36,15 @@ services:
       DEVICE_TOKEN_PEPPER_FILE: /run/secrets/device_token_pepper
       CH_PASSWORD: ""
       CH_PASSWORD_FILE: /run/secrets/ch_password
+      LLM_API_KEY: ""
+      LLM_API_KEY_FILE: /run/secrets/llm_api_key
     secrets:
       - db_app_password
       - db_migrator_password
       - jwt_secret
       - device_token_pepper
       - ch_password
+      - llm_api_key
 
   grafana:
     environment:
@@ -65,3 +68,5 @@ secrets:
     file: ./secrets/ch_password.txt
   grafana_admin_password:
     file: ./secrets/grafana_admin_password.txt
+  llm_api_key:
+    file: ./secrets/llm_api_key.txt

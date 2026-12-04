@@ -50,6 +50,33 @@
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
       "datasource": { "type": "loki", "uid": "Loki" },
       "targets": [{ "expr": "{container=\"autooffer-server\"}", "refId": "A" }]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "AI Requests by Task & Status",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [{ "expr": "sum by (task, status) (rate(autooffer_ai_requests_total[5m]))", "refId": "A" }]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "AI Task p95 Latency (s)",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [{ "expr": "histogram_quantile(0.95, sum(rate(autooffer_ai_latency_seconds_bucket[5m])) by (le))", "refId": "A" }]
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "AI Tokens & Estimated Cost (USD, 24h)",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        { "expr": "sum(increase(autooffer_ai_tokens_total[24h]))", "legendFormat": "Tokens", "refId": "A" },
+        { "expr": "sum(increase(autooffer_ai_cost_usd_total[24h]))", "legendFormat": "USD", "refId": "B" }
+      ]
     }
   ]
 }

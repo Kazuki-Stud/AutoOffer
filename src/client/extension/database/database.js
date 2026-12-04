@@ -143,6 +143,10 @@ export class LocalJobDatabase extends Dexie {
             vacancy_blacklist: 'id, &url, created_at',
         });
 
+        this.version(9).stores({
+            ai_call_history: 'id, task_type, execution_path, model_used, target_id, created_at',
+        });
+
         attachValidation(this);
     }
 }

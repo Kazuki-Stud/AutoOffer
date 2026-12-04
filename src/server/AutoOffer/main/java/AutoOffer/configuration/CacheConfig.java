@@ -27,7 +27,9 @@ public class CacheConfig {
                 CacheNames.WHITELIST, defaults.entryTtl(Duration.ofMinutes(10)),
                 CacheNames.DICTIONARIES_BOOTSTRAP, defaults.entryTtl(Duration.ofMinutes(30)),
                 CacheNames.SELECTORS, defaults.entryTtl(Duration.ofMinutes(5)),
-                CacheNames.SKILL_HOTWORDS, defaults.entryTtl(Duration.ofMinutes(10))
+                CacheNames.SKILL_HOTWORDS, defaults.entryTtl(Duration.ofMinutes(10)),
+                CacheNames.AI_RESPONSES, defaults.entryTtl(Duration.ofMinutes(15)),
+                CacheNames.AI_EMBEDDINGS, defaults.entryTtl(Duration.ofHours(24))
         );
 
         return RedisCacheManager.builder(connectionFactory)
@@ -43,7 +45,9 @@ public class CacheConfig {
                 CacheNames.WHITELIST,
                 CacheNames.DICTIONARIES_BOOTSTRAP,
                 CacheNames.SELECTORS,
-                CacheNames.SKILL_HOTWORDS
+                CacheNames.SKILL_HOTWORDS,
+                CacheNames.AI_RESPONSES,
+                CacheNames.AI_EMBEDDINGS
         );
     }
 }

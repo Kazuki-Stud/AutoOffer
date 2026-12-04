@@ -1,0 +1,6 @@
+<clickhouse>
+    <mark_cache_size>67108864</mark_cache_size>
+    <uncompressed_cache_size>33554432</uncompressed_cache_size>
+    <index_mark_cache_size>33554432</index_mark_cache_size>
+    <mlock_executable>false</mlock_executable>
+</clickhouse>

@@ -38,6 +38,10 @@ tags:
     description: Anonymous GDPR Art. 17 takedown requests (BA 2.8)
   - name: OLAP Analytics & ETL
     description: ClickHouse analytical queries and incremental Postgres-to-ClickHouse ETL
+  - name: AI Task Orchestrator
+    description: Privacy-first task-oriented AI workflows (matching, CV tailoring with diff, cover letter tailoring, selector repair & AI history)
+  - name: Admin AI & RAG
+    description: Markdown RAG knowledge base re-indexing and global AI telemetry
   - name: Admin Auth
     description: Registry administrator JWT login and password management
   - name: Admin Platforms
@@ -842,6 +846,386 @@ paths:
         "403":
           $ref: "#/components/responses/ForbiddenError"
 
+  /api/ai/templates:
+    get:
+      tags: [AI Task Orchestrator]
+      summary: List active AI prompt templates
+      description: Returns active system and task-specific prompt templates (`match`, `cv_tailor`, `cover_letter`, `selector_help`, `compress`).
+      operationId: listAiTemplates
+      security: []
+      responses:
+        "200":
+          description: Active AI prompt templates
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AiPromptTemplateDto"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+
+  /api/ai/match:
+    post:
+      tags: [AI Task Orchestrator]
+      summary: Run vacancy-resume semantic & market-weighted match analysis
+      description: Evaluates PII-sanitized vacancy and resume text using Markdown RAG and ClickHouse skill demand tools. Server uses environment-configured keys only.
+      operationId: runAiMatch
+      security:
+        - bearerAuth: []
+          deviceIdHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiMatchRequest"
+      responses:
+        "200":
+          description: Match analysis completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiTaskResponse"
+        "400":
+          $ref: "#/components/responses/ValidationOrPolicyError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/AiUnavailableError"
+
+  /api/ai/match/stream:
+    post:
+      tags: [AI Task Orchestrator]
+      summary: Stream status stages and match analysis via Server-Sent Events
+      description: Emits SSE `status` events (`preprocessing`, `tools_and_rag`, `generating`) followed by `result`.
+      operationId: streamAiMatch
+      security:
+        - bearerAuth: []
+          deviceIdHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiMatchRequest"
+      responses:
+        "200":
+          description: SSE event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/ValidationOrPolicyError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+
+  /api/ai/tailor-cv:
+    post:
+      tags: [AI Task Orchestrator]
+      summary: Tailor sanitized resume text for a vacancy
+      description: Applies the selected enhancement strategy (`add_same_skill_bullets`, `bridge_missing_skills`, `summary_and_keywords`, `conservative`, `assertive`) plus optional user instructions.
+      operationId: runAiTailorCv
+      security:
+        - bearerAuth: []
+          deviceIdHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiTailorCvRequest"
+      responses:
+        "200":
+          description: Tailored resume output generated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiTaskResponse"
+        "400":
+          $ref: "#/components/responses/ValidationOrPolicyError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/AiUnavailableError"
+
+  /api/ai/tailor-cv/stream:
+    post:
+      tags: [AI Task Orchestrator]
+      summary: Stream status stages and CV tailoring result via SSE
+      description: Executes CV tailoring on Java Virtual Threads with SSE progress events.
+      operationId: streamAiTailorCv
+      security:
+        - bearerAuth: []
+          deviceIdHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiTailorCvRequest"
+      responses:
+        "200":
+          description: SSE event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/ValidationOrPolicyError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+
+  /api/ai/tailor-letter:
+    post:
+      tags: [AI Task Orchestrator]
+      summary: Generate or refine a tailored cover letter
+      description: Crafts or refines a cover letter using the selected template style and optional user instructions.
+      operationId: runAiTailorLetter
+      security:
+        - bearerAuth: []
+          deviceIdHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiTailorLetterRequest"
+      responses:
+        "200":
+          description: Tailored cover letter generated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiTaskResponse"
+        "400":
+          $ref: "#/components/responses/ValidationOrPolicyError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/AiUnavailableError"
+
+  /api/ai/tailor-letter/stream:
+    post:
+      tags: [AI Task Orchestrator]
+      summary: Stream status stages and cover letter tailoring result via SSE
+      description: Executes cover letter tailoring on Java Virtual Threads with SSE progress events.
+      operationId: streamAiTailorLetter
+      security:
+        - bearerAuth: []
+          deviceIdHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiTailorLetterRequest"
+      responses:
+        "200":
+          description: SSE event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/ValidationOrPolicyError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+
+  /api/ai/selector-help:
+    post:
+      tags: [AI Task Orchestrator]
+      summary: Diagnose broken selectors or map unknown form fields
+      description: Analyzes sanitized HTML snippets and failing selectors/fields using existing registry selectors and Markdown DOM KB patterns.
+      operationId: runAiSelectorHelp
+      security:
+        - bearerAuth: []
+          deviceIdHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiSelectorHelpRequest"
+      responses:
+        "200":
+          description: Selector repair proposals generated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiTaskResponse"
+        "400":
+          $ref: "#/components/responses/ValidationOrPolicyError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/AiUnavailableError"
+
+  /api/ai/history:
+    get:
+      tags: [AI Task Orchestrator]
+      summary: List AI call history for the current pseudonymous device
+      description: Returns recorded model calls, prompts, responses, citations, token counts, costs, and feedback ratings.
+      operationId: getAiHistory
+      security:
+        - bearerAuth: []
+          deviceIdHeader: []
+      parameters:
+        - name: taskType
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [match, cv_tailor, cover_letter, selector_help]
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: AI call history entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AiHistoryItemDto"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /api/ai/history/{id}/feedback:
+    post:
+      tags: [AI Task Orchestrator]
+      summary: Submit thumbs-up/down feedback for an AI call
+      description: Records user satisfaction rating (`1` or `-1`) and updates Prometheus feedback metrics.
+      operationId: submitAiFeedback
+      security:
+        - bearerAuth: []
+          deviceIdHeader: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiFeedbackRequest"
+      responses:
+        "204":
+          description: Feedback recorded
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /api/ai/sessions/reset:
+    post:
+      tags: [AI Task Orchestrator]
+      summary: Close / reset an iterative refinement session
+      description: Marks an active `ai_task_sessions` record inactive so the next call starts a fresh refinement thread.
+      operationId: resetAiSession
+      security:
+        - bearerAuth: []
+          deviceIdHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiSessionResetRequest"
+      responses:
+        "204":
+          description: Session closed
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /api/ai/analytics:
+    get:
+      tags: [AI Task Orchestrator]
+      summary: Get AI usage & cost metrics for the authenticated device
+      description: Returns call counts, average latency, token totals, estimated USD cost, and feedback summary.
+      operationId: getAiDeviceAnalytics
+      security:
+        - bearerAuth: []
+          deviceIdHeader: []
+      responses:
+        "200":
+          description: Device AI usage analytics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiUsageAnalyticsDto"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /api/admin/ai/kb/reindex:
+    post:
+      tags: [Admin AI & RAG]
+      summary: Re-scan and index all Markdown knowledge base files
+      description: Scans `classpath*:ai/kb/*.md` and `AI_KB_EXTERNAL_DIR`, chunking updated Markdown documents into `ai_kb_documents` and `ai_kb_chunks`.
+      operationId: reindexAiKnowledgeBase
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Markdown KB ingestion summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IngestionSummary"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /api/admin/ai/analytics:
+    get:
+      tags: [Admin AI & RAG]
+      summary: Get global AI usage, latency & cost telemetry
+      description: Aggregates usage across all pseudonymous devices for registry administrators.
+      operationId: getAiGlobalAnalytics
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Global AI usage analytics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiUsageAnalyticsDto"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -928,6 +1312,30 @@ components:
             code: "CONFLICT"
             message: "Removal request already processed"
             details: {}
+    RateLimitError:
+      description: Per-device AI rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponseBody"
+          example:
+            timestamp: "2026-11-16T10:15:30Z"
+            status: 429
+            code: "RATE_LIMIT_EXCEEDED"
+            message: "AI rate limit exceeded (20 requests/minute). Please retry shortly."
+            details: {}
+    AiUnavailableError:
+      description: All configured LLM providers failed or are unavailable
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponseBody"
+          example:
+            timestamp: "2026-11-16T10:15:30Z"
+            status: 503
+            code: "AI_PROVIDER_UNAVAILABLE"
+            message: "No configured LLM provider succeeded"
+            details: {}
 
   schemas:
     ErrorResponseBody:
@@ -949,6 +1357,9 @@ components:
             - CONFLICT
             - UNAUTHORIZED
             - FORBIDDEN
+            - RATE_LIMIT_EXCEEDED
+            - PROMPT_INJECTION_BLOCKED
+            - AI_PROVIDER_UNAVAILABLE
             - INTERNAL_ERROR
         message:
           type: string
@@ -1300,3 +1711,158 @@ components:
         data:
           type: array
           items: { $ref: "#/components/schemas/ClickHouseSalaryByCountryRow" }
+    AiUserPreferences:
+      type: object
+      properties:
+        formality: { type: string, enum: [formal, balanced, concise] }
+        responseLength: { type: string, enum: [short, medium, detailed] }
+        technicalLevel: { type: string, enum: [junior, middle, senior, lead] }
+        language: { type: string, maxLength: 16 }
+        responseFormat: { type: string, enum: [markdown, json, text] }
+    AiMatchRequest:
+      type: object
+      required: [vacancyText, resumeText]
+      properties:
+        sessionId: { type: ["string", "null"], format: uuid }
+        vacancyId: { type: ["string", "null"], format: uuid }
+        positionName: { type: ["string", "null"], maxLength: 255 }
+        vacancyText: { type: string, maxLength: 12000 }
+        resumeText: { type: string, maxLength: 12000 }
+        additionalPrompt: { type: ["string", "null"], maxLength: 1000 }
+        preferences: { $ref: "#/components/schemas/AiUserPreferences" }
+    AiTailorCvRequest:
+      type: object
+      required: [strategy, vacancyText, originalResumeText]
+      properties:
+        sessionId: { type: ["string", "null"], format: uuid }
+        vacancyId: { type: ["string", "null"], format: uuid }
+        strategy:
+          type: string
+          enum: [add_same_skill_bullets, bridge_missing_skills, summary_and_keywords, conservative, assertive]
+        vacancyText: { type: string, maxLength: 12000 }
+        originalResumeText: { type: string, maxLength: 12000 }
+        additionalPrompt: { type: ["string", "null"], maxLength: 1000 }
+        preferences: { $ref: "#/components/schemas/AiUserPreferences" }
+    AiTailorLetterRequest:
+      type: object
+      required: [templateStyle, vacancyText, resumeText]
+      properties:
+        sessionId: { type: ["string", "null"], format: uuid }
+        vacancyId: { type: ["string", "null"], format: uuid }
+        templateStyle:
+          type: string
+          enum: [formal_corporate, concise_startup, technical_impact]
+        vacancyText: { type: string, maxLength: 12000 }
+        resumeText: { type: string, maxLength: 12000 }
+        currentDraftText: { type: ["string", "null"], maxLength: 6000 }
+        additionalPrompt: { type: ["string", "null"], maxLength: 1000 }
+        preferences: { $ref: "#/components/schemas/AiUserPreferences" }
+    AiSelectorHelpRequest:
+      type: object
+      required: [platformCode, domSnippet]
+      properties:
+        sessionId: { type: ["string", "null"], format: uuid }
+        platformCode: { type: string, maxLength: 120 }
+        failingFields:
+          type: array
+          items: { type: string }
+        currentSelectors:
+          type: object
+          additionalProperties: { type: string }
+        domSnippet: { type: string, maxLength: 12000 }
+        additionalPrompt: { type: ["string", "null"], maxLength: 1000 }
+        preferences: { $ref: "#/components/schemas/AiUserPreferences" }
+    AiTaskResponse:
+      type: object
+      properties:
+        callId: { type: string, format: uuid }
+        sessionId: { type: string, format: uuid }
+        taskType: { type: string }
+        templateCode: { type: string }
+        providerName: { type: string }
+        modelUsed: { type: string }
+        fallbackUsed: { type: boolean }
+        detectedLanguage: { type: string }
+        detectedIntent: { type: string }
+        responseText: { type: string }
+        structuredOutput:
+          type: ["object", "null"]
+          additionalProperties: true
+        citations:
+          type: array
+          items: { type: string }
+        toolsUsed:
+          type: array
+          items: { type: string }
+        promptTokens: { type: integer }
+        completionTokens: { type: integer }
+        estimatedCostUsd: { type: number }
+        latencyMs: { type: integer }
+    AiHistoryItemDto:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        sessionId: { type: ["string", "null"], format: uuid }
+        taskType: { type: string }
+        templateCode: { type: ["string", "null"] }
+        userAdditionalPrompt: { type: ["string", "null"] }
+        detectedLanguage: { type: ["string", "null"] }
+        detectedIntent: { type: ["string", "null"] }
+        providerName: { type: string }
+        modelUsed: { type: string }
+        fallbackUsed: { type: boolean }
+        responseText: { type: string }
+        citations:
+          type: array
+          items: { type: string }
+        toolsUsed:
+          type: array
+          items: { type: string }
+        promptTokens: { type: integer }
+        completionTokens: { type: integer }
+        estimatedCostUsd: { type: number }
+        latencyMs: { type: integer }
+        feedbackRating: { type: ["integer", "null"] }
+        feedbackNote: { type: ["string", "null"] }
+        createdAt: { type: string, format: date-time }
+    AiPromptTemplateDto:
+      type: object
+      properties:
+        code: { type: string }
+        name: { type: string }
+        taskType: { type: string }
+        outputFormat: { type: string }
+        version: { type: integer }
+    AiFeedbackRequest:
+      type: object
+      required: [rating]
+      properties:
+        rating: { type: integer, enum: [-1, 1] }
+        note: { type: ["string", "null"], maxLength: 500 }
+    AiSessionResetRequest:
+      type: object
+      required: [sessionId]
+      properties:
+        sessionId: { type: string, format: uuid }
+    AiUsageAnalyticsDto:
+      type: object
+      properties:
+        totalCalls: { type: integer }
+        averageLatencyMs: { type: number }
+        totalPromptTokens: { type: integer }
+        totalCompletionTokens: { type: integer }
+        totalEstimatedCostUsd: { type: number }
+        positiveFeedbackCount: { type: integer }
+        negativeFeedbackCount: { type: integer }
+        callsByTask:
+          type: object
+          additionalProperties: { type: integer }
+        callsByModel:
+          type: object
+          additionalProperties: { type: integer }
+    IngestionSummary:
+      type: object
+      properties:
+        filesScanned: { type: integer }
+        documentsUpdated: { type: integer }
+        chunksWritten: { type: integer }
