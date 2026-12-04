@@ -150,8 +150,9 @@ public class AiContextService {
                 """,
                 new MapSqlParameterSource().addValue("sid", sessionId).addValue("did", deviceId));
 
-        if (rawMessages.size() >= COMPRESS_THRESHOLD_TURNS && (summary == null || summary.isBlank())) {
-            summary = compressOlderHistory(sessionId, rawMessages);
+        if (rawMessages.size() >= COMPRESS_THRESHOLD_TURNS
+                && (summary == null || summary.isBlank() || rawMessages.size() >= 10)) {
+            summary = compressOlderHistory(sessionId, rawMessages, summary);
         }
 
         List<LlmRequest.MessageTurn> turns = new ArrayList<>();
@@ -354,9 +355,15 @@ public class AiContextService {
         );
     }
 
-    private String compressOlderHistory(UUID sessionId, List<Map<String, Object>> rawMessages) {
+    private String compressOlderHistory(
+            UUID sessionId,
+            List<Map<String, Object>> rawMessages,
+            String previousSummary) {
         List<Map<String, Object>> older = rawMessages.subList(KEEP_RECENT_TURNS, rawMessages.size());
         StringBuilder sb = new StringBuilder();
+        if (previousSummary != null && !previousSummary.isBlank()) {
+            sb.append("Previous summary: ").append(previousSummary).append("\n");
+        }
         for (Map<String, Object> m : older) {
             sb.append("User: ").append(m.get("user_additional_prompt")).append("\n");
             String r = String.valueOf(m.get("response_text"));

@@ -68,7 +68,7 @@ app:
   ai:
     enabled: ${AI_ENABLED:true}
     primary-provider: ${LLM_PRIMARY_PROVIDER:openai}
-    primary-model: ${LLM_PRIMARY_MODEL:gpt-4o-mini}
+    primary-model: ${LLM_PRIMARY_MODEL:gpt-4o}
     primary-url: ${LLM_PRIMARY_URL:https://api.openai.com/v1/chat/completions}
     primary-api-key: ${LLM_API_KEY:}
     fast-provider: ${LLM_FAST_PROVIDER:openai}

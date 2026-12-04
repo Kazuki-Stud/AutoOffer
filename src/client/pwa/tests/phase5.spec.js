@@ -72,7 +72,7 @@ describe('Phase 5: CV Diff, AI History Page, Server-Optional Toggle & Client-Onl
         });
     });
 
-    it('SettingsPage toggles use_backend_ai and ReviewApplyPage gates client vision & renders CV diff', async () => {
+    it('SettingsPage toggles use_backend_ai, saves AI personalization, and ReviewApplyPage gates client vision', async () => {
         const store = useAppStore();
         await store.loadSettings();
         const settingsWrap = mount(SettingsPage);
@@ -81,6 +81,11 @@ describe('Phase 5: CV Diff, AI History Page, Server-Optional Toggle & Client-Onl
 
         await toggle.setValue(false);
         expect(store.settings.use_backend_ai).toBe(false);
+
+        await settingsWrap.find('#ai-pref-formality').setValue('concise');
+        await settingsWrap.find('#ai-pref-level').setValue('senior');
+        expect(store.aiPreferences.formality).toBe('concise');
+        expect(store.aiPreferences.technicalLevel).toBe('senior');
 
         const vacancy = {
             id: '00000000-0000-4000-8000-000000000799',

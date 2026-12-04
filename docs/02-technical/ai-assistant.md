@@ -21,8 +21,8 @@ I implemented a **Task-Oriented AI Orchestration Architecture** (rather than a g
 - **Backend Orchestrator (`AutoOffer.ai.*`):** Spring Boot 4.1.2 on Java 26 Virtual Threads exposing `/api/ai/match`, `/api/ai/tailor-cv`, `/api/ai/tailor-letter`, `/api/ai/selector-help`, SSE `/stream` endpoints, `/api/ai/history`, and `/api/admin/ai/**`.
 - **Separation of Concerns:** Business orchestration (`AiOrchestratorService`) is strictly decoupled from model transport (`LlmGateway` -> `OpenAiCompatibleLlmClient`, `GeminiLlmClient`) via `ModelRouter`.
 - **Multi-Model Routing & Fallback:** `ModelRouter` routes lightweight/compression/triage requests to `fastModel` (`gpt-4o-mini` / flash) and complex CV/letter tailoring to `primaryModel`, with automatic exponential-backoff retry and fallback to `fallbackProvider` (e.g., local Ollama `llama3.2` or secondary HTTPS LLM).
-- **RAG (`pgvector/pg16` + Markdown `.md`):** `MarkdownKbIngestionService` chunks `.md` files under `main/resources/ai/kb/*.md` (and `AI_KB_EXTERNAL_DIR`) into `autooffer.ai_kb_documents` and `autooffer.ai_kb_chunks` (`vector(1536)` + `tsvector` fallback) with Redis embedding caching (`CacheNames.AI_EMBEDDINGS`).
-- **4 Domain Tools (`AiToolRegistry`):** `search_public_vacancies`, `get_skill_demand_analytics` (ClickHouse + PostgreSQL MV fallback), `get_salary_benchmarks` (ClickHouse), and `search_markdown_kb` (`pgvector` RAG).
+- **RAG (`pgvector/pg16` + Markdown `.md`):** `MarkdownKbIngestionService` chunks 100 built-in domain `.md` files under `main/resources/ai/kb/*.md` (plus `AI_KB_EXTERNAL_DIR`) into `autooffer.ai_kb_documents` and `autooffer.ai_kb_chunks`, computing `public.vector(1536)` embeddings when configured and falling back to PostgreSQL `tsvector` lexical ranking, with Redis embedding caching (`CacheNames.AI_EMBEDDINGS`).
+- **5 Domain Tools (`AiToolRegistry`):** `search_public_vacancies`, `get_skill_demand_analytics` (ClickHouse + PostgreSQL MV fallback), `get_salary_benchmarks` (ClickHouse), `search_markdown_kb` (`pgvector` RAG), and `lookup_registry_selectors` (PostgreSQL `v_registry_selectors`).
 - **Client-Side Multimodal & Diff Layer:** `pdfjs-dist` and `mammoth` extract text locally in the browser; `textDiff.js` computes line-by-line diffs and similarity/drift %; `documentTemplates.js` rebuilds PDF/`.doc`/`.md` locally; `aiClient.js` restricts image vision inputs strictly to client-side Vision models.
 
 ### Alternatives Considered
@@ -115,10 +115,10 @@ Component Interaction Flow:
 | # | Requirement | Status | Evidence / Notes |
 |---|---|---|---|
 | 9 | Multiple models (`2+`), smart selection, automatic fallback, cost optimization | ✅ | `ModelRouter` (`fastModel` vs `primaryModel` + `fallbackModel` + `PRICING` USD tracking) |
-| 10 | RAG with vector DB, document upload/indexing, semantic search, Precision/Recall metrics, `100+` docs ready | ✅ | `pgvector/pgvector:pg16`, `MarkdownKbIngestionService`, `RagSearchService.evaluateRetrieval` (starter `.md` set included; ready for 100+ `.md` drop-in via `ai/kb/` or `AI_KB_EXTERNAL_DIR`) |
-| 11 | Tool Use / MCP (`3+` tools) | ✅ | `AiToolRegistry` (5 tools: `search_public_vacancies`, `get_skill_demand_analytics`, `get_salary_benchmarks`, `search_markdown_kb`, `lookup_registry_selectors`) |
-| 12 | Preprocessing (language/intent, toxicity, typos) & Postprocessing (Markdown/JSON, citations, grounding) | ✅ | `AiPreprocessingService` & `AiPostprocessingService` |
-| 13 | Persistent context, auto-compression, user preferences & personalization | ✅ | `AiContextService` (`ai_task_sessions`, `ai_call_history`, `context_compress`, `AiUserPreferences`) + `/ai-history` |
+| 10 | RAG with vector DB, document upload/indexing, semantic search, Precision/Recall metrics, `100+` docs | ✅ | `pgvector/pgvector:pg16`, `MarkdownKbIngestionService` (100 built-in `.md` docs + `pgvector` embedding persistence), `RagSearchService.evaluateRetrieval` |
+| 11 | Tool Use / MCP (`3+` tools) | ✅ | `AiToolRegistry` (5 tools dynamically selected by intent/task: `search_public_vacancies`, `get_skill_demand_analytics`, `get_salary_benchmarks`, `search_markdown_kb`, `lookup_registry_selectors`) |
+| 12 | Preprocessing (language/intent, toxicity, typos) & Postprocessing (Markdown/JSON, citations, fact-check/grounding) | ✅ | `AiPreprocessingService` & `AiPostprocessingService` (CV ungrounded-skill warnings, selector script filtering, match clamping) |
+| 13 | Persistent context, auto-compression, user preferences & personalization | ✅ | `AiContextService` (`ai_task_sessions`, `ai_call_history`, rolling `context_compress`, `AiUserPreferences` in Settings & PWA calls) + `/ai-history` |
 | 14 | Multimodality (PDF/DOCX/TXT/MD + structured JSON + client-side Vision images) | ✅ | `documentExtractor.js` (`pdfjs-dist` + `mammoth`), `documentTemplates.js`, `aiClient.js` (`analyzeImageWithClientModel`) |
 | 15 | Metrics, structured JSON logs, tracing, cost monitoring, feedback & alerts | ✅ | `AiMetricsService`, `alerts.yml`, `autooffer-overview.json`, `feedback_rating` |
 | 16 | Performance & Cost optimization (Redis response & embedding caches, SSE streaming, Virtual Threads) | ✅ | `CacheNames.AI_RESPONSES`, `CacheNames.AI_EMBEDDINGS`, `SseEmitter` on virtual threads |
@@ -129,8 +129,8 @@ Component Interaction Flow:
 
 | Role in Pipeline | Default / Supported Models | Reasoning |
 |---|---|---|
-| **Fast / Triage Model** (`fastModel`) | `gpt-4o-mini` / `gemini-2.5-flash-lite` | Sub-second latency and low token cost (`$0.15 / 1M` input) for session history compression (`COMPRESS`) and routine selector triage (`SELECTOR_HELP` without custom prompt). |
-| **Primary Reasoning Model** (`primaryModel`) | `gpt-4o` / `gpt-4o-mini` / `gemini-2.5-pro` | Stronger instruction following and JSON schema adherence for multi-constraint CV tailoring (`cv_tailor`), nuanced gap analysis (`match_analysis`), and grounded cover letters (`cover_letter_tailor`). |
+| **Fast / Triage Model** (`fastModel`) | `gpt-4o-mini` (default) / `gemini-2.5-flash-lite` | Sub-second latency and low token cost (`$0.15 / 1M` input) for session history compression (`COMPRESS`) and routine selector triage (`SELECTOR_HELP` without custom prompt). |
+| **Primary Reasoning Model** (`primaryModel`) | `gpt-4o` (default) / `gemini-2.5-pro` | Stronger instruction following and JSON schema adherence for multi-constraint CV tailoring (`cv_tailor`), nuanced gap analysis (`match_analysis`), and grounded cover letters (`cover_letter_tailor`). |
 | **Automatic Fallback** (`fallbackModel`) | Local Ollama (`llama3.2`) or secondary HTTPS provider | Ensures availability when the primary provider returns `429`/`503` or times out, recording `fallbackUsed = true` in `ai_call_history`. |
 | **Embeddings** (`embeddingModel`) | `text-embedding-3-small` / `text-embedding-004` + Redis `24h` cache | 1536-dimensional vectors matching `public.vector(1536)` HNSW index in PostgreSQL, with `tsvector` lexical fallback when offline or unconfigured. |
 | **Client-Side Offline / Vision** | `local-cosine` (deterministic) & user BYOK Vision (`gpt-4o`, `gemini-2.5-flash`, `llava`) | Guarantees zero server dependency when opted out and keeps screenshots strictly off the AutoOffer server. |
@@ -145,7 +145,7 @@ Component Interaction Flow:
 
 | Limitation | Impact | Potential Solution |
 |---|---|---|
-| Starter Markdown KB ships with 4 sample guides (`100+` user `.md` docs supplied separately) | Retrieval spans the starter guides until the full Markdown corpus is placed in `ai/kb/` or `AI_KB_EXTERNAL_DIR` | Drop the `.md` files into `AI_KB_EXTERNAL_DIR` and call `POST /api/admin/ai/kb/reindex` |
+| Embedding API key optional | When `LLM_API_KEY` is blank or offline, `pgvector` chunk embeddings remain `NULL` and retrieval uses PostgreSQL `tsvector` full-text ranking | Configure `LLM_API_KEY` and call `POST /api/admin/ai/kb/reindex` to populate all 100+ `pgvector` embeddings |
 | Scanned image-only PDFs produce empty text in client-side `pdfjs-dist` | Users with scanned PDFs must paste text or use their client-side Vision model | Pair optional client-side OCR / Vision extraction for image-only PDFs |
 | Live server IP/domain pending final VPS deployment | GitHub Pages HTTPS PWA defaults to `http://localhost:8080` until deployed behind TLS | Deploy via `.github/workflows/ci-cd.yml` with `DEPLOY_HOST` + HTTPS reverse proxy |
 

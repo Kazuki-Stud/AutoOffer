@@ -265,7 +265,7 @@ jobs:
             GRAFANA_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD}
             AI_ENABLED=true
             LLM_PRIMARY_PROVIDER=${LLM_PRIMARY_PROVIDER:-openai}
-            LLM_PRIMARY_MODEL=${LLM_PRIMARY_MODEL:-gpt-4o-mini}
+            LLM_PRIMARY_MODEL=${LLM_PRIMARY_MODEL:-gpt-4o}
             LLM_PRIMARY_URL=${LLM_PRIMARY_URL:-https://api.openai.com/v1/chat/completions}
             LLM_FAST_MODEL=${LLM_FAST_MODEL:-gpt-4o-mini}
             LLM_API_KEY=${LLM_API_KEY:-}

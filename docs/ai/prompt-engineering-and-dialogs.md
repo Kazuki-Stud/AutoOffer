@@ -124,18 +124,19 @@ Exact user prompt templates (seeded in `V6__ai_orchestrator_schema.sql`):
 1. Insert a row into `autooffer.ai_prompt_templates` via a new Liquibase changeset (or `UPDATE` with incremented `version`).
 2. Specify `code`, `task_type`, `system_prompt`, `user_prompt_template` with `{{placeholders}}`, and `output_format` (`json`, `markdown`, or `text`).
 
-### Adding Markdown Knowledge Base Documents (100+ Docs)
-1. Place `.md` files in `src/server/AutoOffer/main/resources/ai/kb/` or set `AI_KB_EXTERNAL_DIR=/path/to/kb-markdown`.
+### Adding Markdown Knowledge Base Documents (100+ Built-In Docs)
+1. AutoOffer ships with 100 domain `.md` documents in `src/server/AutoOffer/main/resources/ai/kb/` (ATS guides, cover letter templates, selector patterns, matching rules, and market benchmarks). You can add more or set `AI_KB_EXTERNAL_DIR=/path/to/kb-markdown`.
 2. Call `POST /api/admin/ai/kb/reindex` (admin JWT) or restart the server (`app.ai.kb.ingest-on-startup=true`).
-3. `MarkdownKbIngestionService` skips unchanged files via SHA-256 and chunks modified `.md` files by `#`/`##`/`###` headings.
+3. `MarkdownKbIngestionService` skips unchanged files via SHA-256, chunks modified `.md` files by `#`/`##`/`###` headings, and stores `pgvector(1536)` embeddings when an embedding key is configured.
 
 ---
 
 ## 4. User Guide
 
-1. **Choose Execution Path (Settings):**
+1. **Choose Execution Path & Personalization (Settings):**
    - Keep **Use AutoOffer Backend AI Orchestrator** enabled for server-managed keys, Markdown RAG, and ClickHouse market tools (no user API key needed).
    - Uncheck it (or enable **Private use only**) to avoid the AutoOffer backend server completely and run via Client-Direct BYOK / Local Ollama / Offline Local Cosine.
+   - Configure **Response Formality**, **Response Length**, **Technical Depth**, and **Preferred Response Language** in Settings to tailor AI output style.
 2. **Tailor CV & Inspect Exact Diff (Review & Apply):**
    - Upload PDF/DOCX/TXT/MD resumes (text is extracted locally in your browser).
    - Pick an **Enhancement Strategy**, enter optional **Additional Prompting Instructions**, and click **Tailor Resume**.

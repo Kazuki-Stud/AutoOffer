@@ -1,5 +1,7 @@
 package AutoOffer.ai.dto;
 
+import java.io.Serial;
+import java.io.Serializable;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -23,4 +25,7 @@ public record AiTaskResponse(
         int completionTokens,
         BigDecimal estimatedCostUsd,
         int latencyMs
-) {}
+) implements Serializable {
+    @Serial
+    private static final long serialVersionUID = 1L;
+}

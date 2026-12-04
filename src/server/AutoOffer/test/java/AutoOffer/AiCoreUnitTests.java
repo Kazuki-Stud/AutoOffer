@@ -198,6 +198,22 @@ class AiCoreUnitTests {
         assertThat(out.structuredOutput()).containsEntry("score", 91);
         assertThat(out.verifiedCitations()).containsExactly("kb:1");
 
+        var cvChecked = post.postprocess(
+                AiTaskType.CV_TAILOR,
+                "{\"tailored_summary\":\"Java dev\",\"added_bullets\":[\"Built Kubernetes pipelines\"]}",
+                true,
+                List.of(),
+                "Experienced Java and PostgreSQL developer.");
+        assertThat(cvChecked.structuredOutput()).containsEntry("grounded", false);
+
+        var selChecked = post.postprocess(
+                AiTaskType.SELECTOR_HELP,
+                "{\"proposals\":[{\"target\":\"title\",\"selector\":\"javascript:alert(1)\"},{\"target\":\"link\",\"selector\":\"a.job\"}]}",
+                true,
+                List.of(),
+                null);
+        assertThat(selChecked.structuredOutput()).containsEntry("safety_filtered_count", 1);
+
         NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
         ModelRouter router = mock(ModelRouter.class);
         when(router.embed(anyString())).thenReturn(List.of());

@@ -1,7 +1,9 @@
 package AutoOffer.ai.rag;
 
-import lombok.RequiredArgsConstructor;
+import AutoOffer.ai.gateway.ModelRouter;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -26,18 +28,20 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class MarkdownKbIngestionService {
 
     private static final Pattern HEADING_PATTERN = Pattern.compile("(?m)^(#{1,3})\\s+(.+?)\\s*$");
     private static final int DEFAULT_MAX_CHUNK_CHARS = 1200;
     private static final int DEFAULT_OVERLAP_CHARS = 150;
+    private static final int EXPECTED_VECTOR_DIM = 1536;
 
     private final NamedParameterJdbcTemplate jdbc;
+    private final ModelRouter modelRouter;
 
     @Value("${app.ai.kb.ingest-on-startup:true}")
     private boolean ingestOnStartup;
@@ -50,6 +54,18 @@ public class MarkdownKbIngestionService {
 
     @Value("${app.ai.kb.external-dir:}")
     private String externalDir = "";
+
+    public MarkdownKbIngestionService(NamedParameterJdbcTemplate jdbc) {
+        this(jdbc, null);
+    }
+
+    @Autowired
+    public MarkdownKbIngestionService(
+            NamedParameterJdbcTemplate jdbc,
+            ObjectProvider<ModelRouter> modelRouterProvider) {
+        this.jdbc = jdbc;
+        this.modelRouter = modelRouterProvider != null ? modelRouterProvider.getIfAvailable() : null;
+    }
 
     public record MarkdownChunk(int chunkIndex, String heading, String content, int tokenEstimate) {}
 
@@ -154,12 +170,13 @@ public class MarkdownKbIngestionService {
                         .addValue("idx", c.chunkIndex())
                         .addValue("heading", c.heading())
                         .addValue("content", c.content())
+                        .addValue("embedding", computeVectorLiteral(c.heading() + "\n" + c.content()))
                         .addValue("tokens", c.tokenEstimate()))
                 .toArray(SqlParameterSource[]::new);
 
         jdbc.batchUpdate("""
-                INSERT INTO autooffer.ai_kb_chunks (document_id, chunk_index, heading, content, token_estimate)
-                VALUES (CAST(:docId AS uuid), :idx, :heading, :content, :tokens)
+                INSERT INTO autooffer.ai_kb_chunks (document_id, chunk_index, heading, content, embedding, token_estimate)
+                VALUES (CAST(:docId AS uuid), :idx, :heading, :content, CAST(CAST(:embedding AS text) AS public.vector), :tokens)
                 """, batch);
 
         return chunks.size();
@@ -342,6 +359,24 @@ public class MarkdownKbIngestionService {
             return HexFormat.of().formatHex(md.digest(content.getBytes(StandardCharsets.UTF_8)));
         } catch (Exception ex) {
             throw new IllegalStateException("SHA-256 failure", ex);
+        }
+    }
+
+    private String computeVectorLiteral(String text) {
+        if (modelRouter == null || text == null || text.isBlank()) {
+            return null;
+        }
+        try {
+            List<Double> vec = modelRouter.embed(text);
+            if (vec == null || vec.size() != EXPECTED_VECTOR_DIM) {
+                return null;
+            }
+            return "[" + vec.stream()
+                    .map(d -> String.format(Locale.ROOT, "%.6f", d))
+                    .collect(Collectors.joining(",")) + "]";
+        } catch (RuntimeException ex) {
+            log.debug("Skipping pgvector embedding during KB ingestion: {}", ex.getMessage());
+            return null;
         }
     }
 

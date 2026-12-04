@@ -119,6 +119,63 @@
                     </div>
                 </div>
             </div>
+
+            <div class="sync-form-grid ao-section-spaced">
+                <div class="form-field">
+                    <label for="ai-pref-formality">Response Formality</label>
+                    <select
+                        id="ai-pref-formality"
+                        :value="store.aiPreferences.formality"
+                        class="form-select"
+                        @change="store.setAiPreferences({ formality: $event.target.value })"
+                    >
+                        <option value="formal">Formal</option>
+                        <option value="balanced">Balanced</option>
+                        <option value="concise">Concise</option>
+                    </select>
+                </div>
+                <div class="form-field">
+                    <label for="ai-pref-length">Response Length</label>
+                    <select
+                        id="ai-pref-length"
+                        :value="store.aiPreferences.responseLength"
+                        class="form-select"
+                        @change="store.setAiPreferences({ responseLength: $event.target.value })"
+                    >
+                        <option value="short">Short</option>
+                        <option value="medium">Medium</option>
+                        <option value="detailed">Detailed</option>
+                    </select>
+                </div>
+                <div class="form-field">
+                    <label for="ai-pref-level">Technical Depth</label>
+                    <select
+                        id="ai-pref-level"
+                        :value="store.aiPreferences.technicalLevel"
+                        class="form-select"
+                        @change="store.setAiPreferences({ technicalLevel: $event.target.value })"
+                    >
+                        <option value="junior">Junior</option>
+                        <option value="middle">Middle</option>
+                        <option value="senior">Senior</option>
+                        <option value="lead">Lead / Architect</option>
+                    </select>
+                </div>
+                <div class="form-field">
+                    <label for="ai-pref-lang">Preferred Response Language</label>
+                    <select
+                        id="ai-pref-lang"
+                        :value="store.aiPreferences.language"
+                        class="form-select"
+                        @change="store.setAiPreferences({ language: $event.target.value })"
+                    >
+                        <option value="en">English (en)</option>
+                        <option value="lt">Lithuanian (lt)</option>
+                        <option value="ru">Russian (ru)</option>
+                        <option value="auto">Auto-detect from input</option>
+                    </select>
+                </div>
+            </div>
         </div>
 
         <div class="pwa-card">

@@ -58,24 +58,38 @@ public class AiOrchestratorService {
                 req.sessionId(),
                 req.vacancyId() != null ? req.vacancyId().toString() : req.positionName(),
                 req.vacancyText(),
+                req.resumeText(),
                 req.additionalPrompt(),
                 req.preferences(),
                 stageListener,
                 (tpl, pre, session, toolsUsed, citations) -> {
                     String vac = guardrail.validateAndSanitizeData(req.vacancyText(), "vacancyText", true);
                     String res = guardrail.validateAndSanitizeData(req.resumeText(), "resumeText", true);
-                    var marketTool = tools.getSkillDemandAnalytics(req.positionName());
-                    var kbTool = tools.searchKnowledgeBase(vac, "matching", 3);
-                    toolsUsed.add(marketTool.toolName());
-                    toolsUsed.add(kbTool.toolName());
-                    citations.addAll(marketTool.citations());
-                    citations.addAll(kbTool.citations());
+                    AiUserPreferences prefs = req.preferences() != null ? req.preferences() : AiUserPreferences.defaults();
 
-                    String context = marketTool.contextBlock() + "\n\n" + kbTool.contextBlock();
+                    StringBuilder ctx = new StringBuilder();
+                    ctx.append("Preferences: ").append(prefs.summaryLine()).append("\n\n");
+                    if (session.compressedSummary() != null && !session.compressedSummary().isBlank()) {
+                        ctx.append("Prior Iteration Summary:\n").append(session.compressedSummary()).append("\n\n");
+                    }
+                    appendToolResult(tools.getSkillDemandAnalytics(req.positionName()), ctx, toolsUsed, citations);
+                    appendToolResult(tools.searchKnowledgeBase(vac, "matching", 3), ctx, toolsUsed, citations);
+
+                    String lowerSignals = (vac + " " + pre.normalizedAdditionalPrompt()).toLowerCase();
+                    if ("MATCH_WITH_MARKET_CONTEXT".equals(pre.detectedIntent())
+                            || lowerSignals.contains("salary")
+                            || lowerSignals.contains("compensation")
+                            || lowerSignals.contains("eur")) {
+                        appendToolResult(tools.getSalaryBenchmarks(), ctx, toolsUsed, citations);
+                    }
+                    if (req.positionName() != null && !req.positionName().isBlank()) {
+                        appendToolResult(tools.searchPublicVacancies(req.positionName(), 3), ctx, toolsUsed, citations);
+                    }
+
                     return tpl.userPromptTemplate()
                             .replace("{{vacancy}}", vac)
                             .replace("{{resume}}", res)
-                            .replace("{{context}}", context)
+                            .replace("{{context}}", ctx.toString().trim())
                             .replace("{{additional_prompt}}", pre.normalizedAdditionalPrompt());
                 });
     }
@@ -88,30 +102,32 @@ public class AiOrchestratorService {
                 req.sessionId(),
                 req.vacancyId() != null ? req.vacancyId().toString() : req.strategy(),
                 req.vacancyText(),
+                req.originalResumeText(),
                 req.additionalPrompt(),
                 req.preferences(),
                 stageListener,
                 (tpl, pre, session, toolsUsed, citations) -> {
                     String vac = guardrail.validateAndSanitizeData(req.vacancyText(), "vacancyText", true);
                     String res = guardrail.validateAndSanitizeData(req.originalResumeText(), "originalResumeText", true);
-                    var kbTool = tools.searchKnowledgeBase(req.strategy() + " " + vac, "ats_cv", 3);
-                    var marketTool = tools.getSkillDemandAnalytics("");
-                    toolsUsed.add(kbTool.toolName());
-                    toolsUsed.add(marketTool.toolName());
-                    citations.addAll(kbTool.citations());
-                    citations.addAll(marketTool.citations());
-
                     AiUserPreferences prefs = req.preferences() != null ? req.preferences() : AiUserPreferences.defaults();
-                    String context = kbTool.contextBlock() + "\n\n" + marketTool.contextBlock();
+
+                    StringBuilder ctx = new StringBuilder();
                     if (session.compressedSummary() != null && !session.compressedSummary().isBlank()) {
-                        context = "Prior Iteration Summary:\n" + session.compressedSummary() + "\n\n" + context;
+                        ctx.append("Prior Iteration Summary:\n").append(session.compressedSummary()).append("\n\n");
                     }
+                    appendToolResult(tools.searchKnowledgeBase(req.strategy() + " " + vac, "ats_cv", 3), ctx, toolsUsed, citations);
+                    appendToolResult(tools.getSkillDemandAnalytics(""), ctx, toolsUsed, citations);
+                    String lowerPrompt = pre.normalizedAdditionalPrompt().toLowerCase();
+                    if (lowerPrompt.contains("salary") || lowerPrompt.contains("market") || lowerPrompt.contains("benchmark")) {
+                        appendToolResult(tools.getSalaryBenchmarks(), ctx, toolsUsed, citations);
+                    }
+
                     return tpl.userPromptTemplate()
                             .replace("{{strategy}}", req.strategy())
                             .replace("{{preferences}}", prefs.summaryLine())
                             .replace("{{vacancy}}", vac)
                             .replace("{{resume}}", res)
-                            .replace("{{context}}", context)
+                            .replace("{{context}}", ctx.toString().trim())
                             .replace("{{additional_prompt}}", pre.normalizedAdditionalPrompt());
                 });
     }
@@ -124,6 +140,7 @@ public class AiOrchestratorService {
                 req.sessionId(),
                 req.vacancyId() != null ? req.vacancyId().toString() : req.templateStyle(),
                 req.vacancyText(),
+                req.resumeText(),
                 req.additionalPrompt(),
                 req.preferences(),
                 stageListener,
@@ -131,12 +148,10 @@ public class AiOrchestratorService {
                     String vac = guardrail.validateAndSanitizeData(req.vacancyText(), "vacancyText", true);
                     String res = guardrail.validateAndSanitizeData(req.resumeText(), "resumeText", true);
                     String draft = guardrail.validateAndSanitizeData(req.currentDraftText(), "currentDraftText", false);
-                    var kbTool = tools.searchKnowledgeBase(req.templateStyle() + " cover letter", "cover_letter", 3);
-                    toolsUsed.add(kbTool.toolName());
-                    citations.addAll(kbTool.citations());
-
                     AiUserPreferences prefs = req.preferences() != null ? req.preferences() : AiUserPreferences.defaults();
-                    StringBuilder ctx = new StringBuilder(kbTool.contextBlock());
+
+                    StringBuilder ctx = new StringBuilder();
+                    appendToolResult(tools.searchKnowledgeBase(req.templateStyle() + " cover letter", "cover_letter", 3), ctx, toolsUsed, citations);
                     if (session.compressedSummary() != null && !session.compressedSummary().isBlank()) {
                         ctx.append("\n\nPrior Iteration Summary:\n").append(session.compressedSummary());
                     }
@@ -148,7 +163,7 @@ public class AiOrchestratorService {
                             .replace("{{preferences}}", prefs.summaryLine())
                             .replace("{{vacancy}}", vac)
                             .replace("{{resume}}", res)
-                            .replace("{{context}}", ctx.toString())
+                            .replace("{{context}}", ctx.toString().trim())
                             .replace("{{additional_prompt}}", pre.normalizedAdditionalPrompt());
                 });
     }
@@ -161,17 +176,21 @@ public class AiOrchestratorService {
                 req.sessionId(),
                 req.platformCode(),
                 req.domSnippet(),
+                null,
                 req.additionalPrompt(),
                 req.preferences(),
                 stageListener,
                 (tpl, pre, session, toolsUsed, citations) -> {
                     String dom = guardrail.validateAndSanitizeDomSnippet(req.domSnippet());
-                    var regTool = tools.lookupRegistrySelectors(req.platformCode());
-                    var kbTool = tools.searchKnowledgeBase("css xpath selector " + req.platformCode(), "selectors", 3);
-                    toolsUsed.add(regTool.toolName());
-                    toolsUsed.add(kbTool.toolName());
-                    citations.addAll(regTool.citations());
-                    citations.addAll(kbTool.citations());
+                    AiUserPreferences prefs = req.preferences() != null ? req.preferences() : AiUserPreferences.defaults();
+
+                    StringBuilder ctx = new StringBuilder();
+                    ctx.append("Preferences: ").append(prefs.summaryLine()).append("\n\n");
+                    if (session.compressedSummary() != null && !session.compressedSummary().isBlank()) {
+                        ctx.append("Prior Iteration Summary:\n").append(session.compressedSummary()).append("\n\n");
+                    }
+                    appendToolResult(tools.lookupRegistrySelectors(req.platformCode()), ctx, toolsUsed, citations);
+                    appendToolResult(tools.searchKnowledgeBase("css xpath selector " + req.platformCode(), "selectors", 3), ctx, toolsUsed, citations);
 
                     String failing = req.failingFields() != null ? String.join(", ", req.failingFields()) : "general";
                     String curSel = serializeQuietly(req.currentSelectors() != null ? req.currentSelectors() : Map.of());
@@ -180,9 +199,25 @@ public class AiOrchestratorService {
                             .replace("{{failing_fields}}", failing)
                             .replace("{{current_selectors}}", curSel)
                             .replace("{{dom_snippet}}", dom)
-                            .replace("{{context}}", regTool.contextBlock() + "\n\n" + kbTool.contextBlock())
+                            .replace("{{context}}", ctx.toString().trim())
                             .replace("{{additional_prompt}}", pre.normalizedAdditionalPrompt());
                 });
+    }
+
+    private static void appendToolResult(
+            AiToolRegistry.ToolResult toolResult,
+            StringBuilder ctx,
+            List<String> toolsUsed,
+            List<String> citations) {
+        if (toolResult == null) {
+            return;
+        }
+        if (!ctx.isEmpty()) {
+            ctx.append("\n\n");
+        }
+        ctx.append(toolResult.contextBlock());
+        toolsUsed.add(toolResult.toolName());
+        citations.addAll(toolResult.citations());
     }
 
     private AiTaskResponse executeTask(
@@ -192,6 +227,7 @@ public class AiOrchestratorService {
             UUID requestedSessionId,
             String targetRef,
             String primaryTextForLang,
+            String groundingSourceText,
             String additionalPrompt,
             AiUserPreferences preferences,
             Consumer<String> stageListener,
@@ -236,7 +272,8 @@ public class AiOrchestratorService {
                     cleanAdditional,
                     new LlmRequest(fullSystem, session.recentTurns(), userPrompt, expectJson, temp));
 
-            var post = postprocessing.postprocess(routed.result().content(), expectJson, citations);
+            var post = postprocessing.postprocess(
+                    taskType, routed.result().content(), expectJson, citations, groundingSourceText);
             int latencyMs = (int) Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
 
             UUID callId = contextService.recordCall(

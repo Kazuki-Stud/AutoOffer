@@ -53,11 +53,26 @@ const SKILL_PATTERNS = KNOWN_SKILLS.map((name) => {
     return [name, new RegExp(`(?<![a-z0-9+#.])${esc}(?![a-z0-9+#.])`, 'i')];
 });
 
+function loadStoredAiPreferences() {
+    try {
+        const parsed = JSON.parse(localStorage.getItem('ao_ai_preferences') || '{}');
+        return {
+            formality: ['formal', 'balanced', 'concise'].includes(parsed?.formality) ? parsed.formality : 'formal',
+            responseLength: ['short', 'medium', 'detailed'].includes(parsed?.responseLength) ? parsed.responseLength : 'medium',
+            technicalLevel: ['junior', 'middle', 'senior', 'lead'].includes(parsed?.technicalLevel) ? parsed.technicalLevel : 'middle',
+            language: typeof parsed?.language === 'string' && parsed.language.trim() ? parsed.language.trim().slice(0, 16) : 'en',
+        };
+    } catch {
+        return { formality: 'formal', responseLength: 'medium', technicalLevel: 'middle', language: 'en' };
+    }
+}
+
 export const useAppStore = defineStore('app', {
     state: () => ({
             theme: localStorage.getItem('ao_theme') === 'light' ? 'light' : 'dark',
             uiScale: Number(localStorage.getItem('ao_ui_scale')) || 100,
             uiDensity: localStorage.getItem('ao_ui_density') === 'compact' ? 'compact' : 'comfortable',
+            aiPreferences: loadStoredAiPreferences(),
             extensionId: localStorage.getItem('autooffer_extension_id') || '',
         isExtensionConnected: false,
         syncStatusText: 'Ready',
@@ -163,6 +178,11 @@ export const useAppStore = defineStore('app', {
             this.uiDensity = clean;
             document.documentElement.setAttribute('data-density', clean);
             localStorage.setItem('ao_ui_density', clean);
+        },
+        setAiPreferences(patch = {}) {
+            const next = { ...this.aiPreferences, ...patch };
+            this.aiPreferences = next;
+            localStorage.setItem('ao_ai_preferences', JSON.stringify(next));
         },
         resolveSourceLabel(item) {
             const plat = item.platform_id ? this.platformsMap.get(item.platform_id) : null;

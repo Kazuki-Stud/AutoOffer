@@ -1,9 +1,11 @@
 package AutoOffer;
 
+import AutoOffer.ai.gateway.ModelRouter;
 import AutoOffer.ai.rag.MarkdownKbIngestionService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
@@ -11,6 +13,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
@@ -109,6 +112,31 @@ class MarkdownKbIngestionServiceTest {
 
         assertThat(service.upsertDocument("classpath:ai/kb/cv.md", "cv.md", content)).isZero();
         verify(jdbc, never()).batchUpdate(anyString(), any(SqlParameterSource[].class));
+    }
+
+    @Test
+    void upsertDocument_populatesPgvectorEmbeddingWhen1536DimVectorReturned() {
+        NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
+        ModelRouter router = mock(ModelRouter.class);
+        when(router.embed(anyString())).thenReturn(Collections.nCopies(1536, 0.01));
+
+        @SuppressWarnings("unchecked")
+        ObjectProvider<ModelRouter> routerProvider = mock(ObjectProvider.class);
+        when(routerProvider.getIfAvailable()).thenReturn(router);
+
+        when(jdbc.queryForList(contains("SELECT content_sha256"), any(MapSqlParameterSource.class), eq(String.class)))
+                .thenReturn(List.of());
+        when(jdbc.queryForObject(contains("INSERT INTO autooffer.ai_kb_documents"), any(MapSqlParameterSource.class), eq(UUID.class)))
+                .thenReturn(UUID.randomUUID());
+
+        MarkdownKbIngestionService service = new MarkdownKbIngestionService(jdbc, routerProvider);
+        int written = service.upsertDocument("classpath:ai/kb/vec.md", "vec.md", "# Vector Doc\n\nIndexed semantic content.");
+        assertThat(written).isEqualTo(1);
+
+        ArgumentCaptor<SqlParameterSource[]> batchCaptor = ArgumentCaptor.forClass(SqlParameterSource[].class);
+        verify(jdbc).batchUpdate(contains("INSERT INTO autooffer.ai_kb_chunks"), batchCaptor.capture());
+        String vecLiteral = String.valueOf(batchCaptor.getValue()[0].getValue("embedding"));
+        assertThat(vecLiteral).startsWith("[0.010000,").endsWith("]");
     }
 
     private static String computeSha256(String s) {

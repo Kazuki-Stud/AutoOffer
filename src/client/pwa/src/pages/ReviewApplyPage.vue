@@ -412,6 +412,14 @@
                         <span class="status-msg">{{ isLetterDirty ? 'Unsaved manual edits' : 'Saved / Ready' }}</span>
                     </div>
                     <div class="ai-letter-actions">
+                        <button
+                            v-if="letterSessionId"
+                            type="button"
+                            class="secondary-btn btn-xs"
+                            @click="resetLetterSession"
+                        >
+                            New Letter Session
+                        </button>
                         <button type="button" class="secondary-btn" @click="triggerCoverUpload">
                             Upload Cover Letter
                         </button>
@@ -976,6 +984,7 @@ async function runMatcher() {
                     vacancyText: vacText,
                     resumeText: resText,
                     additionalPrompt: matchAdditionalPrompt.value.trim(),
+                    preferences: { ...store.aiPreferences, responseFormat: 'json' },
                 },
                 { stream: true, onStage: (s) => { aiStageLabel.value = s; } }
             );
@@ -1077,6 +1086,7 @@ async function runCvTailoring() {
                     vacancyText: vacText,
                     originalResumeText: resText,
                     additionalPrompt: cvAdditionalPrompt.value.trim(),
+                    preferences: { ...store.aiPreferences, responseFormat: 'json' },
                 },
                 { stream: true, onStage: (s) => { aiStageLabel.value = s; } }
             );
@@ -1145,6 +1155,14 @@ async function resetCvSession() {
     cvSessionId.value = null;
     tailoredCvResult.value = null;
     cvAdditionalPrompt.value = '';
+}
+
+async function resetLetterSession() {
+    if (letterSessionId.value && useBackendAi.value) {
+        await resetBackendAiSession(store.settings.server_base_url, letterSessionId.value).catch(() => {});
+    }
+    letterSessionId.value = null;
+    letterAdditionalPrompt.value = '';
 }
 
 async function saveTailoredResumeAsVariant() {
@@ -1297,6 +1315,7 @@ async function generateLetter() {
                     resumeText: resText,
                     currentDraftText: letterText.value.trim(),
                     additionalPrompt: letterAdditionalPrompt.value.trim(),
+                    preferences: { ...store.aiPreferences, responseFormat: 'markdown' },
                 },
                 { stream: true, onStage: (s) => { aiStageLabel.value = s; } }
             );
