@@ -26,5 +26,24 @@ app:
     enabled: false
     batch-size: 500
   ai:
+    enabled: true
+    primary-provider: openai
+    primary-model: gpt-4o-mini
+    primary-url: https://api.openai.com/v1/chat/completions
+    primary-api-key: ""
+    fast-provider: openai
+    fast-model: gpt-4o-mini
+    fast-url: https://api.openai.com/v1/chat/completions
+    fast-api-key: ""
+    fallback-provider: ollama
+    fallback-model: llama3.2
+    fallback-url: http://localhost:11434/api/chat
+    fallback-api-key: ""
+    embedding-model: text-embedding-3-small
+    embedding-url: https://api.openai.com/v1/embeddings
+    rate-limit-per-minute: 30
+    timeout-ms: 5000
+    max-input-chars: 12000
+    max-additional-prompt-chars: 1000
     kb:
       ingest-on-startup: false

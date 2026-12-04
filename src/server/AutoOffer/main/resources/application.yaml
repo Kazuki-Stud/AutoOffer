@@ -5,6 +5,9 @@ server:
 spring:
   application:
     name: AutoOffer
+  threads:
+    virtual:
+      enabled: true
   config:
     import: optional:file:.env[.properties],optional:file:src/server/AutoOffer/.env[.properties]
   lifecycle:
@@ -63,6 +66,25 @@ app:
     enabled: true
     batch-size: 500
   ai:
+    enabled: ${AI_ENABLED:true}
+    primary-provider: ${LLM_PRIMARY_PROVIDER:openai}
+    primary-model: ${LLM_PRIMARY_MODEL:gpt-4o-mini}
+    primary-url: ${LLM_PRIMARY_URL:https://api.openai.com/v1/chat/completions}
+    primary-api-key: ${LLM_API_KEY:}
+    fast-provider: ${LLM_FAST_PROVIDER:openai}
+    fast-model: ${LLM_FAST_MODEL:gpt-4o-mini}
+    fast-url: ${LLM_FAST_URL:https://api.openai.com/v1/chat/completions}
+    fast-api-key: ${LLM_FAST_API_KEY:}
+    fallback-provider: ${LLM_FALLBACK_PROVIDER:ollama}
+    fallback-model: ${LLM_FALLBACK_MODEL:llama3.2}
+    fallback-url: ${LLM_FALLBACK_URL:http://localhost:11434/api/chat}
+    fallback-api-key: ${LLM_FALLBACK_API_KEY:}
+    embedding-model: ${LLM_EMBEDDING_MODEL:text-embedding-3-small}
+    embedding-url: ${LLM_EMBEDDING_URL:https://api.openai.com/v1/embeddings}
+    rate-limit-per-minute: ${AI_RATE_LIMIT_PER_MIN:20}
+    timeout-ms: ${AI_TIMEOUT_MS:25000}
+    max-input-chars: ${AI_MAX_INPUT_CHARS:12000}
+    max-additional-prompt-chars: ${AI_MAX_PROMPT_CHARS:1000}
     kb:
       ingest-on-startup: true
       max-chunk-chars: 1200

@@ -63,10 +63,12 @@ public class SecurityConfig {
                                 "/api/vacancies/**",
                                 "/api/dictionaries/**",
                                 "/api/skills/**",
-                                "/api/analytics/**"
+                                "/api/analytics/**",
+                                "/api/ai/templates"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/removal-requests").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/vacancies/**", "/api/selectors/**").hasRole(SecurityConstants.ROLE_DEVICE_SHORT)
+                        .requestMatchers("/api/ai/**").hasRole(SecurityConstants.ROLE_DEVICE_SHORT)
                         .requestMatchers("/api/admin/**").hasRole(SecurityConstants.ROLE_ADMIN_SHORT)
                         .anyRequest().authenticated()
                     )
