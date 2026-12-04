@@ -170,6 +170,18 @@
                 </div>
                 <div class="form-field full-width">
                     <label class="inline-check">
+                        <input
+                            id="use-backend-ai-toggle"
+                            type="checkbox"
+                            :checked="store.settings.use_backend_ai && !store.settings.private_use_only"
+                            :disabled="store.settings.private_use_only"
+                            @change="store.updateSetting('use_backend_ai', $event.target.checked)"
+                        />
+                        <span>Use AutoOffer Backend AI Orchestrator (server-owned keys, Markdown RAG &amp; ClickHouse tools; uncheck to avoid our server and use Client-Direct BYOK / Offline Cosine only)</span>
+                    </label>
+                </div>
+                <div class="form-field full-width">
+                    <label class="inline-check">
                         <input type="checkbox" :checked="store.settings.auto_sync_pwa_on_grab" @change="store.updateSetting('auto_sync_pwa_on_grab', $event.target.checked)" />
                         <span>Auto-sync grabbed vacancies with PWA when extension finishes</span>
                     </label>

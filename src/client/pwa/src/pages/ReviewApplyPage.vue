@@ -269,14 +269,26 @@
                     <div class="card-header-bar">
                         <div>
                             <h2>3. AI Compatibility Matcher</h2>
-                            <span class="status-msg">Provider: {{ activeAiLabel }}</span>
+                            <span class="status-msg">Execution: {{ activeAiLabel }}</span>
                         </div>
-                        <button type="button" class="primary-btn" :disabled="evaluating" @click="runMatcher">
-                            {{ evaluating ? 'Running Matcher...' : 'Run Matcher' }}
-                        </button>
+                        <div class="ai-letter-actions">
+                            <span v-if="aiStageLabel" class="ai-stage-pill">{{ aiStageLabel }}</span>
+                            <button type="button" class="primary-btn" :disabled="evaluating" @click="runMatcher">
+                                {{ evaluating ? 'Running Matcher...' : 'Run Matcher' }}
+                            </button>
+                        </div>
                     </div>
 
                     <div class="ai-match-panel">
+                        <div class="form-field">
+                            <label for="match-additional-prompt">Additional Prompt Instructions (optional)</label>
+                            <input
+                                id="match-additional-prompt"
+                                v-model="matchAdditionalPrompt"
+                                type="text"
+                                placeholder="e.g. Weight PostgreSQL and Docker higher than frontend tools"
+                            />
+                        </div>
                         <div class="ai-match-header">
                             <div class="ai-score-summary">
                                 <span class="metric-label">Compatibility Score</span>
@@ -307,11 +319,96 @@
                 </div>
             </div>
 
-            <!-- Section 4: Cover Letter (Generate, Edit, Upload) -->
+            <!-- Section 3b: CV / Resume Tailoring with Exact Diff & Drift Distance -->
             <div class="pwa-card">
                 <div class="card-header-bar">
                     <div>
-                        <h2>4. Tailored Cover Letter</h2>
+                        <h2>4. CV / Resume Tailoring &amp; Fidelity Diff</h2>
+                        <span class="status-msg">Templates + user instructions · shows exact diff and distance from original resume</span>
+                    </div>
+                    <div class="ai-letter-actions">
+                        <button
+                            v-if="cvSessionId"
+                            type="button"
+                            class="secondary-btn btn-xs"
+                            @click="resetCvSession"
+                        >
+                            New Draft Session
+                        </button>
+                        <button type="button" class="primary-btn" :disabled="tailoringCv" @click="runCvTailoring">
+                            {{ tailoringCv ? 'Tailoring...' : 'Tailor Resume' }}
+                        </button>
+                    </div>
+                </div>
+
+                <div class="profile-grid">
+                    <div class="form-field">
+                        <label for="cv-strategy-select">Enhancement Strategy</label>
+                        <select id="cv-strategy-select" v-model="cvStrategy" class="form-select">
+                            <option value="add_same_skill_bullets">Add Bullets Using Existing Skills</option>
+                            <option value="bridge_missing_skills">Highlight Transferable / Adjacent Skills</option>
+                            <option value="summary_and_keywords">Summary &amp; Keyword Alignment</option>
+                            <option value="conservative">Conservative (Minimal Edits)</option>
+                            <option value="assertive">Assertive (Stronger Impact Verbs)</option>
+                        </select>
+                    </div>
+                    <div class="form-field">
+                        <label for="cv-additional-prompt">Additional Prompting Instructions</label>
+                        <input
+                            id="cv-additional-prompt"
+                            v-model="cvAdditionalPrompt"
+                            type="text"
+                            placeholder="e.g. Add 2 bullets emphasizing PostgreSQL query optimization"
+                        />
+                    </div>
+                </div>
+
+                <div v-if="tailoredCvResult" class="ai-match-panel ao-section-spaced">
+                    <div class="ai-match-header">
+                        <div class="ai-score-summary">
+                            <span class="ao-pill" :data-status="tailoredCvMetrics.similarityPct >= 65 ? 'complete' : 'basic'">
+                                {{ tailoredCvMetrics.similarityPct }}% Similar · {{ tailoredCvMetrics.driftPct }}% Drift from Original
+                            </span>
+                            <span class="status-msg">
+                                +{{ tailoredCvMetrics.addedLines }} / -{{ tailoredCvMetrics.removedLines }} lines · {{ tailoredCvResult.model }}
+                            </span>
+                        </div>
+                        <div class="ai-letter-actions">
+                            <select v-model="selectedResumeTemplate" class="form-select ao-select-compact" aria-label="Resume rebuild template">
+                                <option v-for="tpl in RESUME_TEMPLATES" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
+                            </select>
+                            <button type="button" class="secondary-btn btn-xs" @click="exportTailoredResume('pdf')">Rebuild PDF</button>
+                            <button type="button" class="secondary-btn btn-xs" @click="exportTailoredResume('doc')">Rebuild .doc</button>
+                            <button type="button" class="secondary-btn btn-xs" @click="exportTailoredResume('md')">Rebuild .md</button>
+                            <button type="button" class="primary-btn btn-xs" @click="saveTailoredResumeAsVariant">
+                                Save as New Variant
+                            </button>
+                        </div>
+                    </div>
+
+                    <div v-if="tailoredCvResult.change_rationale?.length" class="status-msg">
+                        <strong>Changes:</strong> {{ tailoredCvResult.change_rationale.join(' · ') }}
+                    </div>
+
+                    <div class="diff-viewer" aria-label="Exact diff against original resume">
+                        <div
+                            v-for="(line, idx) in tailoredCvMetrics.diff"
+                            :key="idx"
+                            class="diff-line"
+                            :class="`diff-line--${line.type}`"
+                        >
+                            <span class="diff-sign">{{ line.type === 'added' ? '+' : line.type === 'removed' ? '-' : ' ' }}</span>
+                            <span>{{ line.text || ' ' }}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section 5: Cover Letter (Templates, Additional Prompt, Edit, Upload) -->
+            <div class="pwa-card">
+                <div class="card-header-bar">
+                    <div>
+                        <h2>5. Tailored Cover Letter</h2>
                         <span class="status-msg">{{ isLetterDirty ? 'Unsaved manual edits' : 'Saved / Ready' }}</span>
                     </div>
                     <div class="ai-letter-actions">
@@ -335,12 +432,30 @@
                     </div>
                 </div>
 
-                <div v-if="coverLetterFileName" class="apply-attached-bar">
+                <div class="profile-grid">
+                    <div class="form-field">
+                        <label for="letter-template-select">Cover Letter Template</label>
+                        <select id="letter-template-select" v-model="letterTemplateStyle" class="form-select">
+                            <option v-for="tpl in LETTER_TEMPLATES" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
+                        </select>
+                    </div>
+                    <div class="form-field">
+                        <label for="letter-additional-prompt">Additional Prompting Instructions</label>
+                        <input
+                            id="letter-additional-prompt"
+                            v-model="letterAdditionalPrompt"
+                            type="text"
+                            placeholder="e.g. Keep under 180 words and emphasize leadership"
+                        />
+                    </div>
+                </div>
+
+                <div v-if="coverLetterFileName" class="apply-attached-bar ao-section-spaced">
                     <span class="attached-file-pill">Attached Cover Letter File: {{ coverLetterFileName }}</span>
                     <button type="button" class="secondary-btn btn-xs" @click="clearCoverFile">Remove File</button>
                 </div>
 
-                <div class="ai-letter-panel">
+                <div class="ai-letter-panel ao-section-spaced">
                     <label for="apply-letter-textarea" class="sr-only">Tailored Cover Letter Draft</label>
                     <textarea
                         id="apply-letter-textarea"
@@ -350,10 +465,30 @@
                     ></textarea>
                     <div class="ai-match-header">
                         <span class="status-msg">{{ letterWordCount }} words</span>
-                        <span class="status-msg">{{ letterStatus }}</span>
+                        <div class="ai-letter-actions">
+                            <button type="button" class="secondary-btn btn-xs" @click="exportCoverLetter('pdf')">Export Letter PDF</button>
+                            <button type="button" class="secondary-btn btn-xs" @click="exportCoverLetter('doc')">Export Letter .doc</button>
+                            <span class="status-msg">{{ letterStatus }}</span>
+                        </div>
                     </div>
                 </div>
             </div>
+
+            <!-- Client-Side-Only Vision Image Panel (strictly disabled on backend path) -->
+            <div v-if="canUseClientVision" class="pwa-card">
+                <div class="card-header-bar">
+                    <div>
+                        <h2>Client-Side Vision Assistant (Local / BYOK Model Only)</h2>
+                        <span class="status-msg">Images stay strictly between your browser and your chosen client Vision model — never uploaded to AutoOffer backend</span>
+                    </div>
+                </div>
+                <div class="file-upload-row">
+                    <input type="file" accept="image/*" aria-label="Analyze job screenshot locally" @change="onClientVisionImage" />
+                    <span class="status-msg">{{ visionStatus }}</span>
+                </div>
+                <pre v-if="visionOutput" class="ai-history-response ao-section-spaced">{{ visionOutput }}</pre>
+            </div>
+            <iframe ref="printFrame" title="Document Print Frame" class="ao-print-frame"></iframe>
 
             <!-- Section 5: Autofill Preview & Submit -->
             <div class="pwa-card">
@@ -404,8 +539,25 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { evaluateVacancyMatch, generateCoverLetter } from '../../../extension/aiClient.js';
+import {
+    analyzeImageWithClientModel,
+    evaluateVacancyMatch,
+    generateCoverLetter,
+    sanitizeTextForAi,
+    supportsClientVisionModel,
+    tailorResumeWithClientAi,
+} from '../../../extension/aiClient.js';
 import { db } from '../../../extension/database/database.js';
+import { callBackendAiTask, resetBackendAiSession } from '../services/backendAiClient.js';
+import { LETTER_TEMPLATES, RESUME_TEMPLATES } from '../services/documentTemplates.js';
+import {
+    exportCoverLetterAsPdf,
+    exportCoverLetterAsWord,
+    exportResumeAsMarkdown,
+    exportResumeAsPdf,
+    exportResumeAsWord,
+} from '../services/resumeExport.js';
+import { computeSimilarityMetrics } from '../services/textDiff.js';
 import {
     createApplication,
     ensureDefaultProfile,
@@ -447,12 +599,27 @@ const coverLetterPendingFile = ref(null);
 const submissionMode = ref(store.settings.submission_mode || 'semi_automated');
 const evaluating = ref(false);
 const generating = ref(false);
+const tailoringCv = ref(false);
 const savingLetter = ref(false);
 const uploadingResume = ref(false);
 const filling = ref(false);
 const submitting = ref(false);
 const captchaDetected = ref(false);
 const autofillTabId = ref(null);
+const printFrame = ref(null);
+
+const aiStageLabel = ref('');
+const matchAdditionalPrompt = ref('');
+const cvStrategy = ref('add_same_skill_bullets');
+const cvAdditionalPrompt = ref('');
+const cvSessionId = ref(null);
+const tailoredCvResult = ref(null);
+const selectedResumeTemplate = ref('classic_ats');
+const letterTemplateStyle = ref('formal_corporate');
+const letterAdditionalPrompt = ref('');
+const letterSessionId = ref(null);
+const visionStatus = ref('');
+const visionOutput = ref('');
 
 const matcherStatus = ref('');
 const letterStatus = ref('');
@@ -489,10 +656,29 @@ const activeProfileObj = computed(
     () => store.profiles.find((p) => p.profile_id === selectedProfileId.value) || store.activeProfile || {}
 );
 
+const useBackendAi = computed(
+    () => store.settings.use_backend_ai !== false && !store.settings.private_use_only
+);
+
+const activeClientAiConfig = computed(
+    () => store.aiConfigs.find((c) => c.is_active) || store.aiConfigs[0] || null
+);
+
+const canUseClientVision = computed(
+    () => !useBackendAi.value && supportsClientVisionModel(activeClientAiConfig.value)
+);
+
 const activeAiLabel = computed(() => {
-    const cfg = store.aiConfigs.find((c) => c.is_active) || store.aiConfigs[0];
+    if (useBackendAi.value) return 'AutoOffer Backend AI Orchestrator';
+    const cfg = activeClientAiConfig.value;
     if (!cfg) return 'Offline Local Cosine';
-    return `${cfg.provider_name} · ${cfg.model_name}`;
+    return `Client-Direct · ${cfg.provider_name} · ${cfg.model_name}`;
+});
+
+const tailoredCvMetrics = computed(() => {
+    const orig = activeResume.value?.plain_text || '';
+    const mod = tailoredCvResult.value?.tailored_plain_text || orig;
+    return computeSimilarityMetrics(orig, mod);
 });
 
 const isLetterDirty = computed(
@@ -773,20 +959,82 @@ async function runMatcher() {
         return;
     }
     evaluating.value = true;
+    aiStageLabel.value = 'preprocessing';
     matcherStatus.value = 'Running compatibility matcher...';
     try {
         let res;
-        if (store.isExtensionConnected) {
+        const personalData = await db.personal_data.where('profile_id').equals(resume.profile_id).first();
+        if (useBackendAi.value) {
+            const vacText = sanitizeTextForAi(`${vac.full_position_name || ''}\n\n${vac.description || ''}`, personalData);
+            const resText = sanitizeTextForAi(`${resume.title || ''}\nSkills: ${(resume.skills || []).join(', ')}\n\n${resume.plain_text || ''}`, personalData);
+            const backendRes = await callBackendAiTask(
+                store.settings.server_base_url,
+                '/api/ai/match',
+                {
+                    vacancyId: vac.id,
+                    positionName: vac.full_position_name || null,
+                    vacancyText: vacText,
+                    resumeText: resText,
+                    additionalPrompt: matchAdditionalPrompt.value.trim(),
+                },
+                { stream: true, onStage: (s) => { aiStageLabel.value = s; } }
+            );
+            const sOut = backendRes.structuredOutput || {};
+            res = {
+                vacancy_id: vac.id,
+                resume_id: resume.id,
+                score: Math.round(Math.min(100, Math.max(0, Number(sOut.score) || 0))),
+                matched_skills: Array.isArray(sOut.matched_skills) ? sOut.matched_skills : [],
+                missing_skills: Array.isArray(sOut.missing_skills) ? sOut.missing_skills : [],
+                model: backendRes.modelUsed,
+            };
+            await saveMatchResult(res).catch(() => {});
+            await store.recordAiCall({
+                id: backendRes.callId,
+                task_type: 'match',
+                execution_path: 'backend',
+                provider_name: backendRes.providerName,
+                model_used: backendRes.modelUsed,
+                template_code: backendRes.templateCode,
+                user_prompt: matchAdditionalPrompt.value.trim(),
+                target_id: vac.id,
+                response_text: backendRes.responseText,
+                citations: backendRes.citations,
+                tools_used: backendRes.toolsUsed,
+                prompt_tokens: backendRes.promptTokens,
+                completion_tokens: backendRes.completionTokens,
+                estimated_cost_usd: backendRes.estimatedCostUsd,
+                latency_ms: backendRes.latencyMs,
+                fallback_used: backendRes.fallbackUsed,
+            });
+        } else if (store.isExtensionConnected) {
             res = await runWithConsent(
                 () => callExtension('ai_evaluate_match', { vacancyId: vac.id, resumeId: resume.id, vacancy: vac, resume }, 45000),
                 getEndpointLabel()
             );
             await saveMatchResult(res).catch((err) => logger.warn('ReviewApplyPage.runMatcher', 'Failed caching match result locally', err));
+            await store.recordAiCall({
+                task_type: 'match',
+                execution_path: res.model === 'local-cosine' ? 'local_cosine' : 'client_direct',
+                model_used: res.model || 'local-cosine',
+                template_code: 'match_score',
+                user_prompt: matchAdditionalPrompt.value.trim(),
+                target_id: vac.id,
+                response_text: JSON.stringify(res),
+            });
         } else {
-            const personalData = await db.personal_data.where('profile_id').equals(resume.profile_id).first();
             res = await evaluateVacancyMatch(vac, resume, {
                 personalData,
                 requestConsentFn: () => store.requestAiConsent(getEndpointLabel()),
+            });
+            await store.recordAiCall({
+                task_type: 'match',
+                execution_path: res.model === 'local-cosine' ? 'local_cosine' : 'client_direct',
+                model_used: res.model || 'local-cosine',
+                template_code: 'match_score',
+                user_prompt: matchAdditionalPrompt.value.trim(),
+                target_id: vac.id,
+                response_text: JSON.stringify(res),
             });
         }
         matchResult.value = res;
@@ -800,6 +1048,170 @@ async function runMatcher() {
         store.notify(matcherStatus.value, 'error', 6000);
     } finally {
         evaluating.value = false;
+        aiStageLabel.value = '';
+    }
+}
+
+async function runCvTailoring() {
+    const vac = activeVacancy.value;
+    const resume = activeResume.value;
+    if (!vac || !resume) {
+        store.notify('Select a vacancy and resume variant first.', 'warning');
+        return;
+    }
+    tailoringCv.value = true;
+    aiStageLabel.value = 'tailoring_cv';
+    try {
+        const personalData = await db.personal_data.where('profile_id').equals(resume.profile_id).first();
+        let res;
+        if (useBackendAi.value) {
+            const vacText = sanitizeTextForAi(`${vac.full_position_name || ''}\n\n${vac.description || ''}`, personalData);
+            const resText = sanitizeTextForAi(`${resume.title || ''}\nSkills: ${(resume.skills || []).join(', ')}\n\n${resume.plain_text || ''}`, personalData);
+            const backendRes = await callBackendAiTask(
+                store.settings.server_base_url,
+                '/api/ai/tailor-cv',
+                {
+                    sessionId: cvSessionId.value,
+                    vacancyId: vac.id,
+                    strategy: cvStrategy.value,
+                    vacancyText: vacText,
+                    originalResumeText: resText,
+                    additionalPrompt: cvAdditionalPrompt.value.trim(),
+                },
+                { stream: true, onStage: (s) => { aiStageLabel.value = s; } }
+            );
+            cvSessionId.value = backendRes.sessionId;
+            const sOut = backendRes.structuredOutput || {};
+            res = {
+                tailored_summary: sOut.tailored_summary || resume.summary || '',
+                added_bullets: Array.isArray(sOut.added_bullets) ? sOut.added_bullets : [],
+                tailored_plain_text: sOut.tailored_plain_text || resume.plain_text || '',
+                change_rationale: Array.isArray(sOut.change_rationale) ? sOut.change_rationale : [],
+                model: backendRes.modelUsed,
+            };
+            const diffStats = computeSimilarityMetrics(resume.plain_text || '', res.tailored_plain_text);
+            await store.recordAiCall({
+                id: backendRes.callId,
+                task_type: 'cv_tailor',
+                execution_path: 'backend',
+                provider_name: backendRes.providerName,
+                model_used: backendRes.modelUsed,
+                template_code: cvStrategy.value,
+                user_prompt: cvAdditionalPrompt.value.trim(),
+                target_id: vac.id,
+                response_text: backendRes.responseText,
+                diff_summary: `${diffStats.similarityPct}% similar / ${diffStats.driftPct}% drift (+${diffStats.addedLines}/-${diffStats.removedLines})`,
+                citations: backendRes.citations,
+                tools_used: backendRes.toolsUsed,
+                prompt_tokens: backendRes.promptTokens,
+                completion_tokens: backendRes.completionTokens,
+                estimated_cost_usd: backendRes.estimatedCostUsd,
+                latency_ms: backendRes.latencyMs,
+                fallback_used: backendRes.fallbackUsed,
+            });
+        } else {
+            res = await tailorResumeWithClientAi(vac, resume, {
+                strategy: cvStrategy.value,
+                additionalPrompt: cvAdditionalPrompt.value.trim(),
+                personalData,
+                requestConsentFn: () => store.requestAiConsent(getEndpointLabel()),
+            });
+            const diffStats = computeSimilarityMetrics(resume.plain_text || '', res.tailored_plain_text);
+            await store.recordAiCall({
+                task_type: 'cv_tailor',
+                execution_path: res.model === 'local-cosine' ? 'local_cosine' : 'client_direct',
+                model_used: res.model || 'local-cosine',
+                template_code: cvStrategy.value,
+                user_prompt: cvAdditionalPrompt.value.trim(),
+                target_id: vac.id,
+                response_text: res.tailored_plain_text,
+                diff_summary: `${diffStats.similarityPct}% similar / ${diffStats.driftPct}% drift (+${diffStats.addedLines}/-${diffStats.removedLines})`,
+            });
+        }
+        tailoredCvResult.value = res;
+        store.notify('CV tailored — inspect the diff and drift score below.', 'success');
+    } catch (err) {
+        store.notify(formatAiError('CV Tailoring', err), 'error', 6000);
+    } finally {
+        tailoringCv.value = false;
+        aiStageLabel.value = '';
+    }
+}
+
+async function resetCvSession() {
+    if (cvSessionId.value && useBackendAi.value) {
+        await resetBackendAiSession(store.settings.server_base_url, cvSessionId.value).catch(() => {});
+    }
+    cvSessionId.value = null;
+    tailoredCvResult.value = null;
+    cvAdditionalPrompt.value = '';
+}
+
+async function saveTailoredResumeAsVariant() {
+    const resume = activeResume.value;
+    const tailored = tailoredCvResult.value;
+    if (!resume || !tailored) return;
+    await store.saveResume({
+        id: newId(),
+        profile_id: resume.profile_id,
+        title: `${resume.title} · Tailored (${activeVacancy.value?.full_position_name || 'Role'})`.slice(0, 150),
+        summary: tailored.tailored_summary || resume.summary || null,
+        plain_text: tailored.tailored_plain_text,
+        skills: resume.skills || [],
+    });
+    selectedResumeId.value = store.activeResumeId || '';
+    store.notify('Saved tailored CV as a new local resume variant.', 'success');
+}
+
+function exportTailoredResume(format) {
+    const resume = activeResume.value;
+    const tailored = tailoredCvResult.value;
+    if (!resume || !tailored) return;
+    const payload = {
+        profile: activeProfileObj.value || {},
+        templateId: selectedResumeTemplate.value,
+        resume: {
+            title: resume.title,
+            summary: tailored.tailored_summary || resume.summary,
+            plain_text: tailored.tailored_plain_text,
+            skills: resume.skills || [],
+        },
+    };
+    if (format === 'pdf') exportResumeAsPdf(payload, printFrame.value);
+    else if (format === 'doc') exportResumeAsWord(payload);
+    else exportResumeAsMarkdown(payload);
+}
+
+function exportCoverLetter(format) {
+    const payload = {
+        profile: activeProfileObj.value || {},
+        vacancyTitle: activeVacancy.value?.full_position_name || '',
+        companyName: companyLabel.value || '',
+        bodyText: letterText.value,
+        templateId: letterTemplateStyle.value,
+    };
+    if (format === 'pdf') exportCoverLetterAsPdf(payload, printFrame.value);
+    else exportCoverLetterAsWord(payload);
+}
+
+async function onClientVisionImage(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !canUseClientVision.value) return;
+    visionStatus.value = 'Analyzing screenshot locally with client Vision model...';
+    try {
+        const b64 = await fileToBase64(file);
+        const out = await analyzeImageWithClientModel({
+            imageBase64: b64,
+            mimeType: file.type || 'image/png',
+            userPrompt: 'Extract key role requirements or form layout notes from this screenshot.',
+            requestConsentFn: () => store.requestAiConsent(getEndpointLabel()),
+        });
+        visionOutput.value = out.content;
+        visionStatus.value = `Analyzed via ${out.model} (image never sent to AutoOffer server).`;
+    } catch (err) {
+        visionStatus.value = err.message;
+        store.notify(err.message, 'error');
     }
 }
 
@@ -866,10 +1278,57 @@ async function generateLetter() {
         return;
     }
     generating.value = true;
+    aiStageLabel.value = 'generating_letter';
     letterStatus.value = 'Generating tailored cover letter...';
     try {
         let draft;
-        if (store.isExtensionConnected) {
+        const personalData = await db.personal_data.where('profile_id').equals(resume.profile_id).first();
+        if (useBackendAi.value) {
+            const vacText = sanitizeTextForAi(`${vac.full_position_name || ''}\n\n${vac.description || ''}`, personalData);
+            const resText = sanitizeTextForAi(`${resume.title || ''}\nSkills: ${(resume.skills || []).join(', ')}\n\n${resume.plain_text || ''}`, personalData);
+            const backendRes = await callBackendAiTask(
+                store.settings.server_base_url,
+                '/api/ai/tailor-letter',
+                {
+                    sessionId: letterSessionId.value,
+                    vacancyId: vac.id,
+                    templateStyle: letterTemplateStyle.value,
+                    vacancyText: vacText,
+                    resumeText: resText,
+                    currentDraftText: letterText.value.trim(),
+                    additionalPrompt: letterAdditionalPrompt.value.trim(),
+                },
+                { stream: true, onStage: (s) => { aiStageLabel.value = s; } }
+            );
+            letterSessionId.value = backendRes.sessionId;
+            draft = await saveCoverLetter({
+                id: coverLetterId.value || null,
+                profile_id: resume.profile_id,
+                vacancy_id: vac.id,
+                resume_id: resume.id,
+                title: `Cover Letter - ${vac.full_position_name || 'Application'}`.slice(0, 150),
+                plain_text: backendRes.responseText,
+                skill_ids: Array.isArray(resume.skill_ids) ? resume.skill_ids : [],
+            });
+            await store.recordAiCall({
+                id: backendRes.callId,
+                task_type: 'cover_letter',
+                execution_path: 'backend',
+                provider_name: backendRes.providerName,
+                model_used: backendRes.modelUsed,
+                template_code: letterTemplateStyle.value,
+                user_prompt: letterAdditionalPrompt.value.trim(),
+                target_id: vac.id,
+                response_text: backendRes.responseText,
+                citations: backendRes.citations,
+                tools_used: backendRes.toolsUsed,
+                prompt_tokens: backendRes.promptTokens,
+                completion_tokens: backendRes.completionTokens,
+                estimated_cost_usd: backendRes.estimatedCostUsd,
+                latency_ms: backendRes.latencyMs,
+                fallback_used: backendRes.fallbackUsed,
+            });
+        } else if (store.isExtensionConnected) {
             draft = await runWithConsent(
                 () => callExtension('ai_generate_cover_letter', { vacancyId: vac.id, resumeId: resume.id, existingDraftId: coverLetterId.value, vacancy: vac, resume }, 45000),
                 getEndpointLabel()
@@ -880,13 +1339,32 @@ async function generateLetter() {
                 ...(file_data_b64 ? { file_data: base64ToBlob(file_data_b64, draft.mime_type) } : {}),
             };
             await db.cover_letters.put(localRec).catch((err) => logger.warn('ReviewApplyPage.generateLetter', 'Failed caching cover letter locally', err));
+            await store.recordAiCall({
+                task_type: 'cover_letter',
+                execution_path: activeClientAiConfig.value ? 'client_direct' : 'local_cosine',
+                model_used: activeClientAiConfig.value?.model_name || 'local-cosine',
+                template_code: letterTemplateStyle.value,
+                user_prompt: letterAdditionalPrompt.value.trim(),
+                target_id: vac.id,
+                response_text: draft.plain_text,
+            });
         } else {
-            const personalData = await db.personal_data.where('profile_id').equals(resume.profile_id).first();
             draft = await generateCoverLetter(vac, resume, {
                 personalData,
                 existingDraftId: coverLetterId.value,
                 isDirty: false,
+                templateStyle: letterTemplateStyle.value,
+                additionalPrompt: letterAdditionalPrompt.value.trim(),
                 requestConsentFn: () => store.requestAiConsent(getEndpointLabel()),
+            });
+            await store.recordAiCall({
+                task_type: 'cover_letter',
+                execution_path: activeClientAiConfig.value ? 'client_direct' : 'local_cosine',
+                model_used: activeClientAiConfig.value?.model_name || 'local-cosine',
+                template_code: letterTemplateStyle.value,
+                user_prompt: letterAdditionalPrompt.value.trim(),
+                target_id: vac.id,
+                response_text: draft.plain_text,
             });
         }
         coverLetterId.value = draft.id;
@@ -902,6 +1380,7 @@ async function generateLetter() {
         store.notify(letterStatus.value, 'error', 6000);
     } finally {
         generating.value = false;
+        aiStageLabel.value = '';
     }
 }
 

@@ -4,6 +4,7 @@ import { db } from '../../../extension/database/database.js';
 import { migrateLegacySecrets, saveAiConfiguration } from '../../../extension/database/crypto.js';
 import {
     addVacanciesToBlacklist,
+    clearAiCallHistory,
     clearDraftApplications,
     clearVacancyBlacklist,
     createApplication,
@@ -18,16 +19,19 @@ import {
     getSetting,
     hasAiConsent,
     isUrlBlacklisted,
+    listAiCallHistory,
     newId,
     nowIso,
     recordAiConsent,
     removeBlacklistByUrl,
     removeBlacklistEntry,
+    saveAiCallHistoryEntry,
     saveVacancy,
     setActiveAiConfiguration,
     setApplicationStatus,
     setDefaultProfile,
     setSetting,
+    updateAiHistoryFeedback,
 } from '../../../extension/database/repository.js';
 import { seedDatabase } from '../../../extension/database/seed.js';
 import { KNOWN_SKILLS } from '../models/constants.js';
@@ -87,6 +91,7 @@ export const useAppStore = defineStore('app', {
         autoapplyJobs: [],
         blacklist: [],
         aiConfigs: [],
+        aiHistory: [],
         aiConsent: { consented: false, givenAt: null },
 
         activeProfileId: null,
@@ -96,6 +101,7 @@ export const useAppStore = defineStore('app', {
         settings: {
             server_base_url: 'http://localhost:8080',
             private_use_only: false,
+            use_backend_ai: true,
             auto_sync_pwa_on_grab: true,
             submission_mode: 'semi_automated',
             autoapply_speed_preset: 'balanced',
@@ -670,6 +676,7 @@ export const useAppStore = defineStore('app', {
             this.settings = {
                 server_base_url: (await getSetting('server_base_url')) || 'http://localhost:8080',
                 private_use_only: Boolean(await getSetting('private_use_only')),
+                use_backend_ai: (await getSetting('use_backend_ai')) !== false,
                 auto_sync_pwa_on_grab: (await getSetting('auto_sync_pwa_on_grab')) !== false,
                 submission_mode: (await getSetting('submission_mode')) || 'semi_automated',
                 autoapply_speed_preset: (await getSetting('autoapply_speed_preset')) || 'balanced',
@@ -712,6 +719,49 @@ export const useAppStore = defineStore('app', {
                 consented: await hasAiConsent(),
                 givenAt: await getSetting('ai_consent_given_at'),
             };
+            await this.loadAiHistory();
+        },
+
+        async loadAiHistory() {
+            if (this.isExtensionConnected) {
+                try {
+                    const remote = await callExtension('get_ai_history', { limit: 100 });
+                    if (Array.isArray(remote)) {
+                        this.aiHistory = remote;
+                        return;
+                    }
+                } catch (err) {
+                    logger.warn('appStore.loadAiHistory', 'Extension AI history load failed; using local cache', err);
+                }
+            }
+            this.aiHistory = await listAiCallHistory({ limit: 100 });
+        },
+
+        async recordAiCall(entry) {
+            const saved = await saveAiCallHistoryEntry(entry);
+            if (this.isExtensionConnected) {
+                await callExtension('save_ai_history', { entry: saved }).catch((err) => {
+                    logger.warn('appStore.recordAiCall', 'Extension AI history sync failed', err);
+                });
+            }
+            await this.loadAiHistory();
+            return saved;
+        },
+
+        async submitAiFeedback(item, rating) {
+            await updateAiHistoryFeedback(item.id, rating);
+            if (this.isExtensionConnected) {
+                await callExtension('update_ai_history_feedback', { id: item.id, rating }).catch(() => {});
+            }
+            await this.loadAiHistory();
+        },
+
+        async clearAiHistory() {
+            await clearAiCallHistory();
+            if (this.isExtensionConnected) {
+                await callExtension('clear_ai_history').catch(() => {});
+            }
+            this.aiHistory = [];
         },
 
         async saveAiConfig(cfg) {

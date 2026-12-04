@@ -145,7 +145,7 @@ class AiContextAndCoverageTests {
                 .isInstanceOf(ResponseStatusException.class);
 
         service.resetSession(deviceId, sessionId);
-        verify(jdbc).update(contains("UPDATE autooffer.ai_task_sessions"), any(MapSqlParameterSource.class));
+        verify(jdbc).update(contains("SET is_active = false"), any(MapSqlParameterSource.class));
 
         when(jdbc.queryForMap(contains("total_calls"), any(MapSqlParameterSource.class)))
                 .thenReturn(Map.of(

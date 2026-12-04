@@ -84,6 +84,12 @@ const navItems = [
         iconPath: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
     },
     {
+        to: '/ai-history',
+        label: 'AI History',
+        shortLabel: 'AI Log',
+        iconPath: 'M12 8v4l3 3m6-3a9 9 0 1 1-18 0 9 9 0 0 1 18 0z',
+    },
+    {
         to: '/settings',
         label: 'Settings',
         shortLabel: 'Settings',
