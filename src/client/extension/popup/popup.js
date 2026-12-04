@@ -402,6 +402,30 @@ async function renderPlatformsRegistryList() {
             });
         });
 
+        const aiFixBtn = document.createElement('button');
+        aiFixBtn.type = 'button';
+        aiFixBtn.className = 'action-btn-sm';
+        aiFixBtn.textContent = 'AI Fix';
+        aiFixBtn.title = 'Ask AI to diagnose and repair selectors on the active tab';
+        aiFixBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            aiFixBtn.disabled = true;
+            aiFixBtn.textContent = '...';
+            chrome.runtime.sendMessage({
+                action: 'ai_repair_platform_selectors',
+                platformId: p.id,
+                hostname: p.code,
+            }, (res) => {
+                aiFixBtn.disabled = false;
+                aiFixBtn.textContent = 'AI Fix';
+                if (!res?.success) {
+                    showInlineFeedback('platforms-feedback', res?.error || 'AI selector repair failed.', true);
+                    return;
+                }
+                showSelectorDiffPanel(p, res);
+            });
+        });
+
         const shareBtn = document.createElement('button');
         shareBtn.type = 'button';
         shareBtn.className = 'action-btn-sm';
@@ -423,7 +447,7 @@ async function renderPlatformsRegistryList() {
             });
         });
 
-        actionsDiv.append(useBtn, autoFixBtn, shareBtn);
+        actionsDiv.append(useBtn, autoFixBtn, aiFixBtn, shareBtn);
         summaryEl.append(titleWrapper, actionsDiv);
         detailsEl.appendChild(summaryEl);
 
@@ -497,6 +521,65 @@ async function renderPlatformsRegistryList() {
         detailsEl.appendChild(selectorsContainer);
         listEl.appendChild(detailsEl);
     }
+}
+
+function showSelectorDiffPanel(platform, res) {
+    const panel = document.getElementById('ai-selector-diff-panel');
+    const titleEl = document.getElementById('ai-selector-diff-title');
+    const bodyEl = document.getElementById('ai-selector-diff-body');
+    const saveBtn = document.getElementById('ai-selector-save-btn');
+    const discardBtn = document.getElementById('ai-selector-discard-btn');
+    if (!panel || !bodyEl || !saveBtn || !discardBtn) return;
+
+    const validLabel = res.validation?.isValid
+        ? `Valid (${res.validation.count} cards matched)`
+        : `Unverified (${res.validation?.error || 'review carefully'})`;
+    titleEl.textContent = `AI Repair (${res.modelUsed}) · ${validLabel}`;
+    bodyEl.innerHTML = '';
+
+    if (!res.diffs?.length) {
+        const empty = document.createElement('div');
+        empty.textContent = 'AI did not propose any selector changes.';
+        bodyEl.appendChild(empty);
+    } else {
+        for (const d of res.diffs) {
+            const row = document.createElement('div');
+            row.className = 'popup-selector-diff-row';
+            const lbl = document.createElement('strong');
+            lbl.textContent = d.target;
+            const oldSpan = document.createElement('span');
+            oldSpan.className = 'popup-diff-old';
+            oldSpan.textContent = `- ${d.oldSelector || '(none)'}`;
+            const newSpan = document.createElement('span');
+            newSpan.className = 'popup-diff-new';
+            newSpan.textContent = `+ ${d.newSelector}`;
+            row.append(lbl, oldSpan, newSpan);
+            bodyEl.appendChild(row);
+        }
+    }
+
+    panel.hidden = false;
+    saveBtn.disabled = !res.diffs?.length;
+    saveBtn.onclick = () => {
+        saveBtn.disabled = true;
+        chrome.runtime.sendMessage({
+            action: 'apply_repaired_selectors',
+            platformId: platform.id,
+            hostname: platform.code,
+            diffs: res.diffs,
+        }, async (saveRes) => {
+            panel.hidden = true;
+            if (saveRes?.success) {
+                showInlineFeedback('platforms-feedback', `Saved ${res.diffs.length} repaired selector(s) with rollback.`);
+                await renderPlatformsRegistryList();
+            } else {
+                showInlineFeedback('platforms-feedback', saveRes?.error || 'Failed saving selectors.', true);
+            }
+        });
+    };
+    discardBtn.onclick = () => {
+        panel.hidden = true;
+    };
 }
 
 document.addEventListener('DOMContentLoaded', async () => {

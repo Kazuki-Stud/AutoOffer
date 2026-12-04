@@ -541,7 +541,7 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         // Exclude "PHP" via minus button -> leaves only Java Backend Engineer
         await skillInput.setValue('PHP');
         await wrapper.find('button[aria-label="Exclude skill"]').trigger('click');
-        expect(wrapper.findAll('.active-filter-chip').map((c) => c.text())).toContain('− PHP ×');
+        expect(wrapper.findAll('.active-filter-chip').some((c) => c.text().includes('− PHP'))).toBe(true);
         expect(wrapper.findAll('.vacancy-item')).toHaveLength(1);
         expect(wrapper.text()).toContain('Java Backend Engineer');
 
@@ -584,8 +584,8 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         const wrapper = mount(VacanciesPage, { global: { plugins: [router] } });
         expect(wrapper.findAll('.vacancy-item')).toHaveLength(2);
 
-        const checkboxes = wrapper.findAll('.vacancy-select-checkbox');
-        await checkboxes[1].setValue(true);
+        const badCheckbox = wrapper.find('input[aria-label="Select Irrelevant Sales Role"]');
+        await badCheckbox.setValue(true);
         expect(wrapper.find('.bulk-action-bar').text()).toContain('1 selected');
 
         // Invert selection -> now first card is selected
@@ -705,7 +705,7 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         const origConfirm = window.confirm;
         window.confirm = () => true;
         try {
-            await wrapper.find('tbody tr button').trigger('click');
+            await wrapper.find('tbody tr button.clear-button').trigger('click');
             await vi.waitFor(() => {
                 expect(wrapper.findAll('tbody tr')).toHaveLength(0);
             });

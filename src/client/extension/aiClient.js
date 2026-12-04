@@ -455,6 +455,8 @@ export async function generateCoverLetter(vacancy, resume, {
     existingDraftId = null,
     isDirty = false,
     confirmOverwriteFn = null,
+    templateStyle = 'formal_corporate',
+    additionalPrompt = '',
 } = {}) {
     if (!vacancy?.id || !resume?.id) {
         throw new Error('Vacancy and resume are required to generate a cover letter.');
@@ -489,11 +491,16 @@ export async function generateCoverLetter(vacancy, resume, {
         const tpl = await db.prompt_templates.where('code').equals('cover_letter').first();
         const systemPrompt = tpl?.system_prompt
             || 'You write a concise formal cover letter that refers to the vacancy responsibilities and the candidate achievements.';
-        const userPrompt = renderTemplate(
+        const basePrompt = renderTemplate(
             tpl?.user_prompt_template
             || 'Vacancy:\n{{vacancy}}\n\nCandidate summary:\n{{resume_summary}}\n\nWrite the letter.',
             { vacancy: vacText, resume_summary: resText }
         );
+        const extra = [
+            templateStyle ? `Template Style: ${templateStyle}` : null,
+            additionalPrompt?.trim() ? `Additional Instructions: ${sanitizeTextForAi(additionalPrompt, personalData)}` : null,
+        ].filter(Boolean).join('\n');
+        const userPrompt = extra ? `${basePrompt}\n\n${extra}` : basePrompt;
         generatedText = await callLlmChat(cfg, { systemPrompt, userPrompt, expectJson: false });
     }
 
@@ -544,5 +551,102 @@ export async function analyzeImageWithClientModel({
         provider: cfg.provider_name,
         content,
         structured: expectJson ? extractJsonObject(content) : null,
+    };
+}
+
+/**
+ * Client-side CV tailoring with enhancement strategy & optional additional user prompt.
+ */
+export async function tailorResumeWithClientAi(vacancy, resume, {
+    strategy = 'add_same_skill_bullets',
+    additionalPrompt = '',
+    personalData = null,
+    requestConsentFn = null,
+    configOverride = null,
+} = {}) {
+    if (!vacancy?.id || !resume?.id) {
+        throw new Error('Vacancy and resume are required for CV tailoring.');
+    }
+    const cfg = configOverride || await getActiveAiConfiguration();
+    const vacText = buildMinimizedVacancyPayload(vacancy, personalData);
+    const { text: resText, skillNames } = await buildMinimizedResumePayload(resume, personalData);
+
+    if (!cfg || cfg.provider_name === 'local_cosine') {
+        const local = computeLocalCosineMatch(vacancy, skillNames, resText);
+        const original = String(resume.plain_text || '').trim();
+        const extraBullets = local.matched_skills.length
+            ? `\n• Applied ${local.matched_skills.slice(0, 4).join(', ')} in production projects aligned with ${vacancy.full_position_name || 'the target role'}.`
+            : '';
+        return {
+            tailored_summary: resume.summary || `Experienced professional aligned with ${vacancy.full_position_name || 'target role'}.`,
+            added_bullets: extraBullets ? [extraBullets.trim()] : [],
+            tailored_plain_text: `${original}${extraBullets}`.trim(),
+            change_rationale: [`Local cosine strategy (${strategy}) highlighted existing overlapping skills.`],
+            model: 'local-cosine',
+            provider: 'local_cosine',
+        };
+    }
+
+    await ensureConsentIfRemote(cfg, requestConsentFn);
+    const systemPrompt = 'You tailor a candidate resume to a vacancy according to the requested strategy without fabricating experience. Return valid JSON {"tailored_summary":"","added_bullets":[],"tailored_plain_text":"","change_rationale":[]}.';
+    const cleanAdd = sanitizeTextForAi(additionalPrompt, personalData);
+    const userPrompt = [
+        `Enhancement Strategy: ${strategy}`,
+        `Vacancy:\n${vacText}`,
+        `Original Resume:\n${resText}`,
+        cleanAdd ? `Additional User Instructions:\n${cleanAdd}` : null,
+    ].filter(Boolean).join('\n\n');
+
+    const raw = await callLlmChat(cfg, { systemPrompt, userPrompt, expectJson: true });
+    const parsed = extractJsonObject(raw);
+    return {
+        tailored_summary: String(parsed?.tailored_summary || resume.summary || '').trim(),
+        added_bullets: Array.isArray(parsed?.added_bullets) ? parsed.added_bullets.map(String) : [],
+        tailored_plain_text: String(parsed?.tailored_plain_text || resume.plain_text || '').trim(),
+        change_rationale: Array.isArray(parsed?.change_rationale) ? parsed.change_rationale.map(String) : [],
+        model: cfg.model_name || 'client-ai',
+        provider: cfg.provider_name || 'openai',
+    };
+}
+
+/**
+ * Client-side AI selector repair for outdated scraping selectors or unmapped application form fields.
+ */
+export async function repairSelectorsWithClientAi({
+    platformCode,
+    failingFields = [],
+    currentSelectors = {},
+    domSnippet,
+    additionalPrompt = '',
+    imageAttachment = null,
+    requestConsentFn = null,
+    configOverride = null,
+} = {}) {
+    const cfg = configOverride || await getActiveAiConfiguration();
+    if (!cfg || cfg.provider_name === 'local_cosine') {
+        throw new Error('Configure an AI provider in Settings (or enable Backend AI) to run AI selector repair.');
+    }
+    await ensureConsentIfRemote(cfg, requestConsentFn);
+    const systemPrompt = 'You analyze sanitized HTML snippets and failing job-board or form selectors. Return ONLY valid JSON {"proposals":[{"target":"","kind":"css","selector":"","confidence":0.0,"reason":""}]}. Never include javascript:, <script, or URLs.';
+    const userPrompt = [
+        `Platform: ${platformCode || 'unknown'}`,
+        `Failing Fields: ${failingFields.join(', ') || 'container, title, link'}`,
+        `Current Selectors: ${JSON.stringify(currentSelectors || {})}`,
+        `Sanitized HTML Snippet:\n${String(domSnippet || '').slice(0, 9000)}`,
+        additionalPrompt ? `Additional Instructions: ${additionalPrompt}` : null,
+    ].filter(Boolean).join('\n\n');
+
+    const raw = await callLlmChat(cfg, {
+        systemPrompt,
+        userPrompt,
+        expectJson: true,
+        imageAttachment,
+    });
+    const parsed = extractJsonObject(raw);
+    const proposals = Array.isArray(parsed?.proposals) ? parsed.proposals : [];
+    return {
+        proposals,
+        model: cfg.model_name || 'client-ai',
+        provider: cfg.provider_name || 'openai',
     };
 }

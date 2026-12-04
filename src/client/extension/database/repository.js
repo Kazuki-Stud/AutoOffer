@@ -12,6 +12,7 @@ export const SPEED_PRESET_TIMINGS = {
 
 export const DEFAULT_SETTINGS = {
   private_use_only: false,
+  use_backend_ai: true,
   auto_sync_pwa_on_grab: true,
   submission_mode: 'semi_automated',
   selector_poll_interval_min: 5,
@@ -482,4 +483,49 @@ export async function rollbackSelector(id) {
     validation_failures: (s.validation_failures ?? 0) + 1, updated_at: nowIso(),
   });
   return true;
+}
+
+// ---- AI call history (local audit for all execution paths) -----------------
+export async function saveAiCallHistoryEntry(entry) {
+  const rec = {
+    id: entry.id || newId(),
+    task_type: String(entry.task_type || 'unknown').slice(0, 32),
+    execution_path: String(entry.execution_path || 'client_direct').slice(0, 32),
+    provider_name: entry.provider_name || null,
+    model_used: String(entry.model_used || 'local-cosine').slice(0, 120),
+    template_code: entry.template_code || null,
+    user_prompt: entry.user_prompt || '',
+    target_id: entry.target_id ? String(entry.target_id).slice(0, 255) : null,
+    response_text: String(entry.response_text || '(empty)').trim() || '(empty)',
+    diff_summary: entry.diff_summary || null,
+    citations: Array.isArray(entry.citations) ? entry.citations : [],
+    tools_used: Array.isArray(entry.tools_used) ? entry.tools_used : [],
+    prompt_tokens: Number(entry.prompt_tokens) || 0,
+    completion_tokens: Number(entry.completion_tokens) || 0,
+    estimated_cost_usd: Number(entry.estimated_cost_usd) || 0,
+    latency_ms: Number(entry.latency_ms) || 0,
+    fallback_used: Boolean(entry.fallback_used),
+    feedback_rating: entry.feedback_rating ?? null,
+    created_at: entry.created_at || nowIso(),
+  };
+  await db.ai_call_history.put(rec);
+  return rec;
+}
+
+export async function listAiCallHistory({ taskType = null, limit = 100 } = {}) {
+  const all = await db.ai_call_history.toArray();
+  const filtered = taskType ? all.filter((r) => r.task_type === taskType) : all;
+  filtered.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+  return filtered.slice(0, Math.max(1, limit));
+}
+
+export async function updateAiHistoryFeedback(id, rating) {
+  const existing = await db.ai_call_history.get(id);
+  if (!existing) return false;
+  await db.ai_call_history.update(id, { feedback_rating: rating });
+  return true;
+}
+
+export async function clearAiCallHistory() {
+  await db.ai_call_history.clear();
 }

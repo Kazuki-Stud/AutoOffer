@@ -1289,6 +1289,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return true;
   }
 
+  if (request.action === 'extract_sanitized_dom_snippet') {
+    const clone = (document.querySelector('main') || document.body)?.cloneNode(true);
+    if (!clone) {
+      sendResponse({ snippet: '' });
+      return true;
+    }
+    clone.querySelectorAll('script, style, svg, noscript, iframe').forEach((n) => n.remove());
+    const snippet = clone.innerHTML.replace(/\s+/g, ' ').slice(0, 9000);
+    sendResponse({ snippet });
+    return true;
+  }
+
   if (request.action === 'execute_search_input') {
     waitForPageReady().then(async () => {
       const role = request.role;
