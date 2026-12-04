@@ -221,6 +221,11 @@ jobs:
           CH_PASSWORD: ${{ secrets.CH_PASSWORD }}
           GRAFANA_ADMIN_USER: ${{ secrets.GRAFANA_ADMIN_USER }}
           GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_PRIMARY_PROVIDER: ${{ vars.LLM_PRIMARY_PROVIDER }}
+          LLM_PRIMARY_MODEL: ${{ vars.LLM_PRIMARY_MODEL }}
+          LLM_PRIMARY_URL: ${{ vars.LLM_PRIMARY_URL }}
+          LLM_FAST_MODEL: ${{ vars.LLM_FAST_MODEL }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
         with:
@@ -232,7 +237,9 @@ jobs:
             APP_IMAGE,SERVER_PORT,DB_NAME,DB_SUPERUSER,DB_SUPERUSER_PASSWORD,
             DB_MIGRATOR_USER,DB_MIGRATOR_PASSWORD,DB_APP_USER,DB_APP_PASSWORD,
             JWT_SECRET,DEVICE_TOKEN_PEPPER,CH_DB,CH_USER,CH_PASSWORD,
-            GRAFANA_ADMIN_USER,GRAFANA_ADMIN_PASSWORD,GHCR_TOKEN,GHCR_USER
+            GRAFANA_ADMIN_USER,GRAFANA_ADMIN_PASSWORD,
+            LLM_API_KEY,LLM_PRIMARY_PROVIDER,LLM_PRIMARY_MODEL,LLM_PRIMARY_URL,LLM_FAST_MODEL,
+            GHCR_TOKEN,GHCR_USER
           script: |
             set -euo pipefail
             cd ~/autooffer
@@ -256,6 +263,12 @@ jobs:
             CH_PASSWORD=${CH_PASSWORD}
             GRAFANA_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
             GRAFANA_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD}
+            AI_ENABLED=true
+            LLM_PRIMARY_PROVIDER=${LLM_PRIMARY_PROVIDER:-openai}
+            LLM_PRIMARY_MODEL=${LLM_PRIMARY_MODEL:-gpt-4o-mini}
+            LLM_PRIMARY_URL=${LLM_PRIMARY_URL:-https://api.openai.com/v1/chat/completions}
+            LLM_FAST_MODEL=${LLM_FAST_MODEL:-gpt-4o-mini}
+            LLM_API_KEY=${LLM_API_KEY:-}
             EOF
             echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin
             docker compose pull app

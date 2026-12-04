@@ -123,6 +123,24 @@ services:
       CH_DB: ${CH_DB}
       CH_USER: ${CH_USER}
       CH_PASSWORD: ${CH_PASSWORD}
+      AI_ENABLED: ${AI_ENABLED:-true}
+      LLM_PRIMARY_PROVIDER: ${LLM_PRIMARY_PROVIDER:-openai}
+      LLM_PRIMARY_MODEL: ${LLM_PRIMARY_MODEL:-gpt-4o-mini}
+      LLM_PRIMARY_URL: ${LLM_PRIMARY_URL:-https://api.openai.com/v1/chat/completions}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_FAST_PROVIDER: ${LLM_FAST_PROVIDER:-openai}
+      LLM_FAST_MODEL: ${LLM_FAST_MODEL:-gpt-4o-mini}
+      LLM_FAST_URL: ${LLM_FAST_URL:-https://api.openai.com/v1/chat/completions}
+      LLM_FAST_API_KEY: ${LLM_FAST_API_KEY:-}
+      LLM_FALLBACK_PROVIDER: ${LLM_FALLBACK_PROVIDER:-ollama}
+      LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-llama3.2}
+      LLM_FALLBACK_URL: ${LLM_FALLBACK_URL:-http://localhost:11434/api/chat}
+      LLM_FALLBACK_API_KEY: ${LLM_FALLBACK_API_KEY:-}
+      LLM_EMBEDDING_MODEL: ${LLM_EMBEDDING_MODEL:-text-embedding-3-small}
+      LLM_EMBEDDING_URL: ${LLM_EMBEDDING_URL:-https://api.openai.com/v1/embeddings}
+      AI_RATE_LIMIT_PER_MIN: ${AI_RATE_LIMIT_PER_MIN:-20}
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-25000}
+      AI_KB_EXTERNAL_DIR: ${AI_KB_EXTERNAL_DIR:-}
     networks:
       - db-internal
       - monitoring-internal

@@ -36,3 +36,21 @@ groups:
         annotations:
           summary: "JVM heap usage above 85%"
           description: "AutoOffer JVM heap usage has remained above 85% for 5 minutes."
+
+      - alert: AutoOfferAiHighErrorRate
+        expr: sum(rate(autooffer_ai_requests_total{status!="success"}[5m])) > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elevated AI orchestration error rate"
+          description: "AI task error rate exceeded 0.05 req/s over the last 5 minutes."
+
+      - alert: AutoOfferAiHighLatencyP95
+        expr: histogram_quantile(0.95, sum(rate(autooffer_ai_latency_seconds_bucket[5m])) by (le)) > 8.0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI task p95 latency above 8s SLA threshold"
+          description: "95th percentile AI response time exceeded 8.0s."
