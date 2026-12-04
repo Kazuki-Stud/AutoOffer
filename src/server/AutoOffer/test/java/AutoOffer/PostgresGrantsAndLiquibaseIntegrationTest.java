@@ -1,5 +1,6 @@
 package AutoOffer;
 
+import AutoOffer.ai.rag.MarkdownKbIngestionService;
 import AutoOffer.security.DevicePrincipal;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
@@ -7,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -17,12 +19,14 @@ import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,7 +43,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class PostgresGrantsAndLiquibaseIntegrationTest {
 
     @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16.6-alpine")
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(
+            DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"))
             .withDatabaseName("autooffer_db")
             .withUsername("postgres_init")
             .withPassword("init_secret");
@@ -59,6 +64,12 @@ class PostgresGrantsAndLiquibaseIntegrationTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private MarkdownKbIngestionService markdownKbIngestionService;
+
     private static volatile boolean rolesInitialized = false;
 
     private static synchronized void ensureRolesInitialized() {
@@ -72,6 +83,9 @@ class PostgresGrantsAndLiquibaseIntegrationTest {
             st.execute("""
                     DO $$
                     BEGIN
+                        IF EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'vector') THEN
+                            CREATE EXTENSION IF NOT EXISTS vector SCHEMA public;
+                        END IF;
                         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_read')  THEN CREATE ROLE app_read  NOLOGIN; END IF;
                         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_write') THEN CREATE ROLE app_write NOLOGIN; END IF;
                         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_admin') THEN CREATE ROLE app_admin NOLOGIN; END IF;
@@ -296,5 +310,34 @@ class PostgresGrantsAndLiquibaseIntegrationTest {
 
         assertThat(new DevicePrincipal(UUID.randomUUID(), UUID.fromString(pid)).pseudonymousId().toString())
                 .isEqualTo(pid);
+    }
+
+    @Test
+    void auditGrantsAndAiSchemaAndMarkdownKbIngestion_areConsistent() {
+        List<String> ungranted = jdbcTemplate.queryForList("""
+                SELECT c.relname
+                  FROM pg_class c
+                  JOIN pg_namespace n ON n.oid = c.relnamespace
+                 WHERE n.nspname = 'autooffer' AND c.relkind IN ('r','v','m')
+                   AND (c.relacl IS NULL OR c.relacl::text !~ '(app_read|app_write|app_admin)')
+                """, String.class);
+        assertThat(ungranted).isEmpty();
+
+        Integer promptCount = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM autooffer.ai_prompt_templates WHERE is_active = true",
+                Integer.class);
+        assertThat(promptCount).isGreaterThanOrEqualTo(6);
+
+        Integer docsCount = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM autooffer.ai_kb_documents",
+                Integer.class);
+        Integer chunksCount = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM autooffer.ai_kb_chunks",
+                Integer.class);
+        assertThat(docsCount).isGreaterThanOrEqualTo(4);
+        assertThat(chunksCount).isGreaterThanOrEqualTo(4);
+
+        var rerun = markdownKbIngestionService.ingestAll();
+        assertThat(rerun.documentsUpdated()).isZero();
     }
 }

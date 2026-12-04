@@ -62,6 +62,12 @@ app:
   etl:
     enabled: true
     batch-size: 500
+  ai:
+    kb:
+      ingest-on-startup: true
+      max-chunk-chars: 1200
+      overlap-chars: 150
+      external-dir: ${AI_KB_EXTERNAL_DIR:}
 
 management:
   endpoints:

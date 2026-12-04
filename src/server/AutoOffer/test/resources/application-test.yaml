@@ -25,3 +25,6 @@ app:
   etl:
     enabled: false
     batch-size: 500
+  ai:
+    kb:
+      ingest-on-startup: false
