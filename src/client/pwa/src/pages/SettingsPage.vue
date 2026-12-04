@@ -177,7 +177,7 @@
                             :disabled="store.settings.private_use_only"
                             @change="store.updateSetting('use_backend_ai', $event.target.checked)"
                         />
-                        <span>Use AutoOffer Backend AI Orchestrator (server-owned keys, Markdown RAG &amp; ClickHouse tools; uncheck to avoid our server and use Client-Direct BYOK / Offline Cosine only)</span>
+                        <span>Use AutoOffer Backend AI Orchestrator (server-owned keys, Markdown RAG &amp; ClickHouse tools; uncheck to avoid the backend server and use Client-Direct BYOK / Offline Cosine only)</span>
                     </label>
                 </div>
                 <div class="form-field full-width">

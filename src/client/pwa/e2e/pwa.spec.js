@@ -53,6 +53,7 @@ for (const vp of VIEWPORTS) {
             ['Applications', /#\/applications/],
             ['Jobs & Automation', /#\/jobs/],
             ['Profile & Resumes', /#\/profile/],
+            ['AI History', /#\/ai-history/],
             ['Settings', /#\/settings/],
         ]) {
             await page.getByRole('link', { name: label, exact: true }).click();
