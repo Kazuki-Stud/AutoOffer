@@ -51,7 +51,7 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "${SERVER_PORT:-8080}:8080"
+      - "${SERVER_BIND_IP:-127.0.0.1}:${SERVER_PORT:-8080}:8080"
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SPRING_CACHE_TYPE: simple
@@ -71,6 +71,15 @@ services:
       CH_DB: ${CH_DB:-autooffer_olap}
       CH_USER: ${CH_USER:-autooffer_etl}
       CH_PASSWORD: disabled
+      AI_ENABLED: ${AI_ENABLED:-true}
+      LLM_PRIMARY_PROVIDER: ${LLM_PRIMARY_PROVIDER:-gemini}
+      LLM_PRIMARY_MODEL: ${LLM_PRIMARY_MODEL:-gemini-2.5-flash}
+      LLM_PRIMARY_URL: ${LLM_PRIMARY_URL:-https://generativelanguage.googleapis.com/v1beta}
+      LLM_FAST_PROVIDER: ${LLM_FAST_PROVIDER:-gemini}
+      LLM_FAST_MODEL: ${LLM_FAST_MODEL:-gemini-2.5-flash-lite}
+      LLM_FAST_URL: ${LLM_FAST_URL:-https://generativelanguage.googleapis.com/v1beta}
+      LLM_EMBEDDING_MODEL: ${LLM_EMBEDDING_MODEL:-text-embedding-004}
+      LLM_EMBEDDING_URL: ${LLM_EMBEDDING_URL:-https://generativelanguage.googleapis.com/v1beta}
       LLM_API_KEY_FILE: /run/secrets/llm_api_key
     secrets:
       - db_app_password

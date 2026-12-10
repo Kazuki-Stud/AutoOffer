@@ -221,11 +221,14 @@ jobs:
           CH_PASSWORD: ${{ secrets.CH_PASSWORD }}
           GRAFANA_ADMIN_USER: ${{ secrets.GRAFANA_ADMIN_USER }}
           GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+          DEPLOY_MODE: ${{ vars.DEPLOY_MODE }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_PRIMARY_PROVIDER: ${{ vars.LLM_PRIMARY_PROVIDER }}
           LLM_PRIMARY_MODEL: ${{ vars.LLM_PRIMARY_MODEL }}
           LLM_PRIMARY_URL: ${{ vars.LLM_PRIMARY_URL }}
+          LLM_FAST_PROVIDER: ${{ vars.LLM_FAST_PROVIDER }}
           LLM_FAST_MODEL: ${{ vars.LLM_FAST_MODEL }}
+          LLM_FAST_URL: ${{ vars.LLM_FAST_URL }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
         with:
@@ -234,18 +237,21 @@ jobs:
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           port: ${{ secrets.DEPLOY_PORT }}
           envs: >
-            APP_IMAGE,SERVER_PORT,DB_NAME,DB_SUPERUSER,DB_SUPERUSER_PASSWORD,
+            DEPLOY_MODE,APP_IMAGE,SERVER_PORT,DB_NAME,DB_SUPERUSER,DB_SUPERUSER_PASSWORD,
             DB_MIGRATOR_USER,DB_MIGRATOR_PASSWORD,DB_APP_USER,DB_APP_PASSWORD,
             JWT_SECRET,DEVICE_TOKEN_PEPPER,CH_DB,CH_USER,CH_PASSWORD,
             GRAFANA_ADMIN_USER,GRAFANA_ADMIN_PASSWORD,
-            LLM_API_KEY,LLM_PRIMARY_PROVIDER,LLM_PRIMARY_MODEL,LLM_PRIMARY_URL,LLM_FAST_MODEL,
+            LLM_API_KEY,LLM_PRIMARY_PROVIDER,LLM_PRIMARY_MODEL,LLM_PRIMARY_URL,
+            LLM_FAST_PROVIDER,LLM_FAST_MODEL,LLM_FAST_URL,
             GHCR_TOKEN,GHCR_USER
           script: |
             set -euo pipefail
             cd ~/autooffer
             umask 077
+            MODE="${DEPLOY_MODE:-prod-lite}"
             cat > .env <<EOF
             APP_IMAGE=${APP_IMAGE}
+            SERVER_BIND_IP=127.0.0.1
             SERVER_PORT=${SERVER_PORT:-8080}
             SPRING_PROFILES_ACTIVE=prod
             DB_NAME=${DB_NAME}
@@ -258,23 +264,39 @@ jobs:
             JWT_SECRET=${JWT_SECRET}
             JWT_EXPIRATION_MS=86400000
             DEVICE_TOKEN_PEPPER=${DEVICE_TOKEN_PEPPER}
-            CH_DB=${CH_DB}
-            CH_USER=${CH_USER}
-            CH_PASSWORD=${CH_PASSWORD}
+            CH_DB=${CH_DB:-autooffer_olap}
+            CH_USER=${CH_USER:-autooffer_etl}
+            CH_PASSWORD=${CH_PASSWORD:-disabled}
             GRAFANA_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
-            GRAFANA_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD}
+            GRAFANA_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-disabled}
             AI_ENABLED=true
-            LLM_PRIMARY_PROVIDER=${LLM_PRIMARY_PROVIDER:-openai}
-            LLM_PRIMARY_MODEL=${LLM_PRIMARY_MODEL:-gpt-4o}
-            LLM_PRIMARY_URL=${LLM_PRIMARY_URL:-https://api.openai.com/v1/chat/completions}
-            LLM_FAST_MODEL=${LLM_FAST_MODEL:-gpt-4o-mini}
+            LLM_PRIMARY_PROVIDER=${LLM_PRIMARY_PROVIDER:-gemini}
+            LLM_PRIMARY_MODEL=${LLM_PRIMARY_MODEL:-gemini-2.5-flash}
+            LLM_PRIMARY_URL=${LLM_PRIMARY_URL:-https://generativelanguage.googleapis.com/v1beta}
+            LLM_FAST_PROVIDER=${LLM_FAST_PROVIDER:-gemini}
+            LLM_FAST_MODEL=${LLM_FAST_MODEL:-gemini-2.5-flash-lite}
+            LLM_FAST_URL=${LLM_FAST_URL:-https://generativelanguage.googleapis.com/v1beta}
             LLM_API_KEY=${LLM_API_KEY:-}
             EOF
+            mkdir -p secrets
+            printf '%s' "${DB_SUPERUSER_PASSWORD}" > secrets/db_superuser_password.txt
+            printf '%s' "${DB_MIGRATOR_PASSWORD}" > secrets/db_migrator_password.txt
+            printf '%s' "${DB_APP_PASSWORD}" > secrets/db_app_password.txt
+            printf '%s' "${JWT_SECRET}" > secrets/jwt_secret.txt
+            printf '%s' "${DEVICE_TOKEN_PEPPER}" > secrets/device_token_pepper.txt
+            printf '%s' "${LLM_API_KEY:-}" > secrets/llm_api_key.txt
+            if [ "${MODE}" = "full" ]; then
+              printf '%s' "${CH_PASSWORD:-}" > secrets/ch_password.txt
+              printf '%s' "${GRAFANA_ADMIN_PASSWORD:-admin}" > secrets/grafana_admin_password.txt
+              COMPOSE_ARGS="-f docker-compose.yml -f docker-compose.prod.yml"
+            else
+              COMPOSE_ARGS="-f docker-compose.prod-lite.yml"
+            fi
             echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin
-            docker compose pull app
-            docker compose up -d --remove-orphans
-            for i in $(seq 1 20); do
-              if curl -fsS "http://localhost:${SERVER_PORT:-8080}/actuator/health/readiness"; then
+            docker compose ${COMPOSE_ARGS} pull app
+            docker compose ${COMPOSE_ARGS} up -d --remove-orphans
+            for i in $(seq 1 30); do
+              if curl -fsS "http://127.0.0.1:${SERVER_PORT:-8080}/actuator/health/readiness"; then
                 docker image prune -f
                 exit 0
               fi
