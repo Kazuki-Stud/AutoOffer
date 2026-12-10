@@ -292,6 +292,14 @@ jobs:
             else
               COMPOSE_ARGS="-f docker-compose.prod-lite.yml"
             fi
+            if [ "$(id -u)" -eq 0 ]; then
+              chown 0:1001 secrets secrets/*.txt
+              chmod 750 secrets
+              chmod 640 secrets/*.txt
+            else
+              chmod 755 secrets
+              chmod 644 secrets/*.txt
+            fi
             echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin
             docker compose ${COMPOSE_ARGS} pull app
             docker compose ${COMPOSE_ARGS} up -d --remove-orphans
