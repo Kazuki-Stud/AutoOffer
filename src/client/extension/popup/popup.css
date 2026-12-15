@@ -1,84 +1,39 @@
 :root {
-    --bg-page: #f8fafc;
-    --bg-surface: #ffffff;
-    --bg-subtle: #f1f5f9;
-    --border-subtle: #cbd5e1;
-    --text-main: #0f172a;
-    --text-muted: #475569;
-    --primary: #1d4ed8;
-    --primary-hover: #1e40af;
-    --danger: #b91c1c;
-    --danger-bg-hover: #fee2e2;
-    --secondary-bg: #f1f5f9;
-    --secondary-hover: #e2e8f0;
-    --pill-bg: #e2e8f0;
-    --pill-text: #1e293b;
-    --pill-active-bg: #dcfce7;
-    --pill-active-text: #14532d;
-    --chip-bg: #dbeafe;
-    --chip-text: #1e40af;
-    --feedback-bg: #eff6ff;
-    --feedback-text: #1e40af;
-    --feedback-border: #bfdbfe;
-    --feedback-err-bg: #fef2f2;
-    --feedback-err-text: #b91c1c;
-    --feedback-err-border: #fecaca;
+    color-scheme: light dark;
+    --bg-page: light-dark(#f8fafc, #030712);
+    --bg-surface: light-dark(#ffffff, #081329);
+    --bg-subtle: light-dark(#f1f5f9, #040915);
+    --border-subtle: light-dark(#cbd5e1, #1e3a5f);
+    --text-main: light-dark(#0f172a, #f8fafc);
+    --text-muted: light-dark(#475569, #cbd5e1);
+    --primary: light-dark(#1d4ed8, #2563eb);
+    --primary-hover: light-dark(#1e40af, #1d4ed8);
+    --danger: light-dark(#b91c1c, #f87171);
+    --danger-bg-hover: light-dark(#fee2e2, rgba(239, 68, 68, 0.16));
+    --secondary-bg: light-dark(#f1f5f9, #0f172a);
+    --secondary-hover: light-dark(#e2e8f0, #1e293b);
+    --pill-bg: light-dark(#e2e8f0, #1e293b);
+    --pill-text: light-dark(#1e293b, #e2e8f0);
+    --pill-active-bg: light-dark(#dcfce7, #064e3b);
+    --pill-active-text: light-dark(#14532d, #6ee7b7);
+    --chip-bg: light-dark(#dbeafe, #1e293b);
+    --chip-text: light-dark(#1e40af, #93c5fd);
+    --feedback-bg: light-dark(#eff6ff, #0f172a);
+    --feedback-text: light-dark(#1e40af, #93c5fd);
+    --feedback-border: light-dark(#bfdbfe, #3b82f6);
+    --feedback-err-bg: light-dark(#fef2f2, rgba(127, 29, 29, 0.45));
+    --feedback-err-text: light-dark(#b91c1c, #fecaca);
+    --feedback-err-border: light-dark(#fecaca, #ef4444);
 }
 
-:root[data-theme="dark"] {
-    --bg-page: #030712;
-    --bg-surface: #081329;
-    --bg-subtle: #040915;
-    --border-subtle: #1e3a5f;
-    --text-main: #f8fafc;
-    --text-muted: #cbd5e1;
-    --primary: #2563eb;
-    --primary-hover: #1d4ed8;
-    --danger: #f87171;
-    --danger-bg-hover: rgba(239, 68, 68, 0.16);
-    --secondary-bg: #0f172a;
-    --secondary-hover: #1e293b;
-    --pill-bg: #1e293b;
-    --pill-text: #e2e8f0;
-    --pill-active-bg: #064e3b;
-    --pill-active-text: #6ee7b7;
-    --chip-bg: #1e293b;
-    --chip-text: #93c5fd;
-    --feedback-bg: #0f172a;
-    --feedback-text: #93c5fd;
-    --feedback-border: #3b82f6;
-    --feedback-err-bg: rgba(127, 29, 29, 0.45);
-    --feedback-err-text: #fecaca;
-    --feedback-err-border: #ef4444;
+:root[data-theme="dark"],
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
 }
 
-@media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-        --bg-page: #030712;
-        --bg-surface: #081329;
-        --bg-subtle: #040915;
-        --border-subtle: #1e3a5f;
-        --text-main: #f8fafc;
-        --text-muted: #cbd5e1;
-        --primary: #2563eb;
-        --primary-hover: #1d4ed8;
-        --danger: #f87171;
-        --danger-bg-hover: rgba(239, 68, 68, 0.16);
-        --secondary-bg: #0f172a;
-        --secondary-hover: #1e293b;
-        --pill-bg: #1e293b;
-        --pill-text: #e2e8f0;
-        --pill-active-bg: #064e3b;
-        --pill-active-text: #6ee7b7;
-        --chip-bg: #1e293b;
-        --chip-text: #93c5fd;
-        --feedback-bg: #0f172a;
-        --feedback-text: #93c5fd;
-        --feedback-border: #3b82f6;
-        --feedback-err-bg: rgba(127, 29, 29, 0.45);
-        --feedback-err-text: #fecaca;
-        --feedback-err-border: #ef4444;
-    }
+:root[data-theme="light"],
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
 }
 
 :focus-visible {

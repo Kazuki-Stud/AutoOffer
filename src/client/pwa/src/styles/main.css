@@ -2,7 +2,12 @@
     box-sizing: border-box;
 }
 
+:root {
+    color-scheme: light dark;
+}
+
 :root, [data-theme="dark"] {
+    color-scheme: dark;
     --bg-page: #030712;
     --bg-subtle: #071225;
     --bg-surface: #081329;
@@ -47,6 +52,7 @@
 }
 
 [data-theme="light"] {
+    color-scheme: light;
     --bg-page: #f8fafc;
     --bg-subtle: #f1f5f9;
     --bg-surface: #ffffff;

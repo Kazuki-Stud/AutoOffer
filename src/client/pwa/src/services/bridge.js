@@ -73,7 +73,7 @@ new Error(
             if (!settled) {
                 settled = true;
                 clearTimeout(timer);
-                reject(new Error(`Failed sending "${action}" to extension: ${err.message}`));
+                reject(new Error(`Failed sending "${action}" to extension: ${err.message}`, { cause: err }));
             }
         }
     });
@@ -349,7 +349,7 @@ export async function importLocalBackup(file) {
     try {
         parsed = JSON.parse(await file.text());
     } catch (err) {
-        throw new Error(`Backup file "${file.name}" is not valid JSON: ${err.message}`);
+        throw new Error(`Backup file "${file.name}" is not valid JSON: ${err.message}`, { cause: err });
     }
     if (!parsed || typeof parsed !== 'object' || !parsed.tables || typeof parsed.tables !== 'object') {
         throw new Error(

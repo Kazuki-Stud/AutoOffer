@@ -18,6 +18,8 @@ const STORAGE_KEYS = [
 function applyTheme(theme) {
     const clean = theme === 'dark' ? 'dark' : 'light';
     document.documentElement.setAttribute('data-theme', clean);
+    const schemeMeta = document.querySelector('meta[name="color-scheme"]');
+    if (schemeMeta) schemeMeta.content = clean;
     localStorage.setItem('ao_popup_theme', clean);
     const btn = document.getElementById('theme-toggle-btn');
     if (btn) {
@@ -148,7 +150,7 @@ async function loadProfileDropdown(preferredId = null) {
     const def = await ensureDefaultProfile();
     const profiles = await db.user_profiles.toArray();
     const targetId = preferredId || selectEl.value;
-    selectEl.innerHTML = '';
+    selectEl.replaceChildren();
     for (const prof of profiles) {
         const pData = await db.personal_data.where('profile_id').equals(prof.id).first();
         const opt = document.createElement('option');
@@ -169,7 +171,10 @@ async function loadCustomJobs() {
     const selectEl = document.getElementById('job-select');
     if (!selectEl) return;
     const prevVal = selectEl.value;
-    selectEl.innerHTML = '<option value="">Quick Run (Saved Selection)</option>';
+    const defaultOpt = document.createElement('option');
+    defaultOpt.value = '';
+    defaultOpt.textContent = 'Quick Run (Saved Selection)';
+    selectEl.replaceChildren(defaultOpt);
     for (const j of currentCustomJobs) {
         const opt = document.createElement('option');
         opt.value = j.id;
@@ -248,10 +253,13 @@ async function renderRunnerSummary(websitesStr, profileId, { syncRolesFromSource
     const filtersHint = document.getElementById('runner-filters-hint');
 
     if (websitesDisplay) {
-        websitesDisplay.innerHTML = '';
+        websitesDisplay.replaceChildren();
         const websites = (websitesStr || '').split('\n').map((s) => s.trim()).filter(Boolean);
         if (!websites.length) {
-            websitesDisplay.innerHTML = '<span style="font-size: 11px; color: var(--text-muted);">No websites selected — add from Platforms tab or select a Job</span>';
+            const emptyMsg = document.createElement('span');
+            emptyMsg.style.cssText = 'font-size: 11px; color: var(--text-muted);';
+            emptyMsg.textContent = 'No websites selected — add from Platforms tab or select a Job';
+            websitesDisplay.replaceChildren(emptyMsg);
         } else {
             const platforms = await db.platforms_dict.toArray();
             for (const url of websites) {
@@ -338,7 +346,7 @@ async function renderPlatformsRegistryList() {
     const countBadge = document.getElementById('platform-count-badge');
     if (!listEl) return;
 
-    listEl.innerHTML = '';
+    listEl.replaceChildren();
     const platforms = await db.platforms_dict.toArray();
     const allSelectors = await db.selectors.where('is_active').equals(1).toArray();
     const elementTypes = await db.selector_element_types_dict.toArray();
@@ -535,7 +543,7 @@ function showSelectorDiffPanel(platform, res) {
         ? `Valid (${res.validation.count} cards matched)`
         : `Unverified (${res.validation?.error || 'review carefully'})`;
     titleEl.textContent = `AI Repair (${res.modelUsed}) · ${validLabel}`;
-    bodyEl.innerHTML = '';
+    bodyEl.replaceChildren();
 
     if (!res.diffs?.length) {
         const empty = document.createElement('div');
@@ -882,7 +890,7 @@ async function loadPopupResumes(profileId) {
     const sel = document.getElementById('popup-aa-resume');
     if (!sel) return;
     const rows = profileId ? await db.resumes.where('profile_id').equals(profileId).toArray() : await db.resumes.toArray();
-    sel.innerHTML = '';
+    sel.replaceChildren();
     if (!rows.length) {
         const opt = document.createElement('option');
         opt.value = '';
@@ -919,12 +927,12 @@ function renderAutoApplyQueueList(jobs = []) {
     const badgeEl = document.getElementById('popup-aa-count-badge');
     if (!listEl) return;
 
-    const sorted = [...jobs].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+    const sorted = jobs.toSorted((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
     if (badgeEl) {
         badgeEl.textContent = `${sorted.length} batch${sorted.length === 1 ? '' : 'es'}`;
     }
 
-    listEl.innerHTML = '';
+    listEl.replaceChildren();
     if (!sorted.length) {
         const empty = document.createElement('div');
         empty.className = 'popup-aa-empty';

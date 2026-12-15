@@ -58,6 +58,17 @@ import {
 import { logger } from '../services/logger.js';
 import { base64ToBlob, parseProfileLinks, toStringArray } from '../utils/helpers.js';
 
+function deepToRaw(val) {
+    const raw = toRaw(val);
+    if (Array.isArray(raw)) return raw.map(deepToRaw);
+    if (raw && typeof raw === 'object' && Object.getPrototypeOf(raw) === Object.prototype) {
+        const out = {};
+        for (const [k, v] of Object.entries(raw)) out[k] = deepToRaw(v);
+        return out;
+    }
+    return raw;
+}
+
 const SKILL_PATTERNS = KNOWN_SKILLS.map((name) => {
     const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return [name, new RegExp(`(?<![a-z0-9+#.])${esc}(?![a-z0-9+#.])`, 'i')];
@@ -176,6 +187,8 @@ export const useAppStore = defineStore('app', {
             const clean = next === 'light' ? 'light' : 'dark';
             this.theme = clean;
             document.documentElement.setAttribute('data-theme', clean);
+            const schemeMeta = document.querySelector('meta[name="color-scheme"]');
+            if (schemeMeta) schemeMeta.content = clean;
             localStorage.setItem('ao_theme', clean);
         },
         toggleTheme() {
@@ -902,9 +915,7 @@ export const useAppStore = defineStore('app', {
             if (this.isExtensionConnected) {
                 try {
                     const remoteJobs = await callExtension('get_jobs');
-                    const plainJobs = Array.isArray(remoteJobs)
-                    ? JSON.parse(JSON.stringify(remoteJobs))
-                    : [];
+                    const plainJobs = Array.isArray(remoteJobs) ? structuredClone(remoteJobs) : [];
                     await db.automation_jobs.clear();
                     if (plainJobs.length) await db.automation_jobs.bulkPut(plainJobs);
                     this.jobs = plainJobs;
@@ -917,10 +928,10 @@ export const useAppStore = defineStore('app', {
         },
 
         async saveJob(job) {
-            const plainJob = JSON.parse(JSON.stringify(toRaw(job)));
+            const plainJob = structuredClone(deepToRaw(job));
             if (this.isExtensionConnected) {
                 const saved = await callExtension('save_job', { job: plainJob });
-                await db.automation_jobs.put(JSON.parse(JSON.stringify(saved)));
+                await db.automation_jobs.put(structuredClone(saved));
             } else {
                 await db.automation_jobs.put(plainJob);
             }
@@ -1179,7 +1190,7 @@ export const useAppStore = defineStore('app', {
             if (this.isExtensionConnected) {
                 try {
                     const remote = await callExtension('get_blacklist');
-                    const plain = Array.isArray(remote) ? JSON.parse(JSON.stringify(remote)) : [];
+                    const plain = Array.isArray(remote) ? structuredClone(remote) : [];
                     await db.vacancy_blacklist.clear();
                     if (plain.length) await db.vacancy_blacklist.bulkPut(plain);
                     this.blacklist = plain.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
@@ -1221,7 +1232,7 @@ export const useAppStore = defineStore('app', {
             if (this.isExtensionConnected) {
                 try {
                     const remote = await callExtension('get_autoapply_jobs');
-                    const plain = Array.isArray(remote) ? JSON.parse(JSON.stringify(remote)) : [];
+                    const plain = Array.isArray(remote) ? structuredClone(remote) : [];
                     await db.autoapply_jobs.clear();
                     if (plain.length) await db.autoapply_jobs.bulkPut(plain);
                     this.autoapplyJobs = plain;
@@ -1238,9 +1249,9 @@ export const useAppStore = defineStore('app', {
             if (!this.isExtensionConnected) {
                 throw new Error('Extension must be connected to create or run AutoApply jobs.');
             }
-            const plain = JSON.parse(JSON.stringify(toRaw(jobPayload)));
+            const plain = structuredClone(deepToRaw(jobPayload));
             const saved = await callExtension('save_autoapply_job', { job: plain, startImmediately }, 10000);
-            if (saved) await db.autoapply_jobs.put(JSON.parse(JSON.stringify(saved)));
+            if (saved) await db.autoapply_jobs.put(structuredClone(saved));
             await this.loadAutoApplyJobs();
             return saved;
         },

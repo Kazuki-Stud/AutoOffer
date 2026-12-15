@@ -66,7 +66,7 @@ export async function requestJson(url, options = {}, { timeoutMs = 4500, notifyO
     } catch (err) {
         if (err instanceof HttpApiError) throw err;
         const msg =
-            err?.name === 'AbortError'
+            err?.name === 'TimeoutError' || err?.name === 'AbortError'
                 ? `Request to ${url} timed out after ${timeoutMs}ms. Verify Server API Base URL in Settings and confirm the backend is running.`
                 : `Cannot reach backend at ${url}: ${err?.message || 'network failure'}. Check that the server is running and CORS is allowed.`;
         logger.error('httpClient', err, { url });

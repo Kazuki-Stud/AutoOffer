@@ -43,11 +43,11 @@
                     <div class="profile-grid">
                         <div class="form-field">
                             <label for="admin-cur-pw">Current Password</label>
-                            <input id="admin-cur-pw" v-model="pwForm.currentPassword" type="password" required />
+                            <input id="admin-cur-pw" v-model="pwForm.currentPassword" type="password" autocomplete="current-password" required />
                         </div>
                         <div class="form-field">
                             <label for="admin-new-pw">New Password (min 10 chars)</label>
-                            <input id="admin-new-pw" v-model="pwForm.newPassword" type="password" minlength="10" required />
+                            <input id="admin-new-pw" v-model="pwForm.newPassword" type="password" autocomplete="new-password" minlength="10" required />
                         </div>
                     </div>
                     <div class="ai-letter-actions">

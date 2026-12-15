@@ -976,7 +976,7 @@ const filteredVacancies = computed(() => {
         }
         return true;
     });
-    return [...list].sort((a, b) => {
+    return list.toSorted((a, b) => {
         if (sortBy.value === 'title_asc') return (a.full_position_name || '').localeCompare(b.full_position_name || '');
         if (sortBy.value === 'company_asc') return (store.resolveCompanyLabel(a) || 'zzz').localeCompare(store.resolveCompanyLabel(b) || 'zzz');
         if (sortBy.value === 'match_desc') {
