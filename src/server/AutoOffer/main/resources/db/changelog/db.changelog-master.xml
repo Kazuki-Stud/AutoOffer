@@ -24,6 +24,9 @@
     <changeSet id="V6-ai-orchestrator-schema" author="autooffer">
         <sqlFile path="V6__ai_orchestrator_schema.sql" relativeToChangelogFile="true" splitStatements="false"/>
     </changeSet>
+    <changeSet id="V7-url-and-admin-platforms-hardening" author="autooffer">
+        <sqlFile path="V7__url_and_admin_platforms_hardening.sql" relativeToChangelogFile="true" splitStatements="false"/>
+    </changeSet>
     <changeSet id="V6-seed-test-data" author="autooffer" context="local,dev">
         <sqlFile path="db/seed/test_data.sql" relativeToChangelogFile="false" splitStatements="false"/>
     </changeSet>

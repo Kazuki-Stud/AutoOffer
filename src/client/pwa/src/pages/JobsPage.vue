@@ -290,6 +290,29 @@
                 </div>
             </div>
         </div>
+
+        <div class="pwa-card">
+            <div class="card-header-bar">
+                <h2>Saved Custom Form Answers</h2>
+                <span class="tag-status">{{ store.customAnswers.length }} rules</span>
+            </div>
+            <div v-if="!store.customAnswers.length" class="status-msg">
+                No custom form answers saved yet. Probe any vacancy form to map recurring questions once and reuse them across applications.
+            </div>
+            <div v-else class="jobs-list">
+                <div v-for="ans in store.customAnswers" :key="ans.id" class="job-row-card">
+                    <div>
+                        <strong>{{ ans.question_pattern }}</strong>
+                        <div class="job-row-meta">
+                            Answer: <strong>{{ ans.answer_value }}</strong> · Type: {{ ans.field_type }}
+                        </div>
+                    </div>
+                    <button type="button" class="clear-button btn-xs" @click="store.removeCustomAnswer(ans.id)">
+                        Delete
+                    </button>
+                </div>
+            </div>
+        </div>
     </div>
 </template>
 

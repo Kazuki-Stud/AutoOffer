@@ -1,3 +1,16 @@
+import {
+  classifyActionButtons,
+  discoverApplyTarget,
+  fillAriaComboboxControl,
+  fillCheckboxControl,
+  fillRadioGroupControl,
+  fillSelectControl,
+  getControlLabelText,
+  getControlOptions,
+  matchCustomAnswer,
+  normalizeText,
+} from './formHelpers.js';
+
 function waitForPageReady() {
   return new Promise((resolve) => {
     if (document.readyState === 'complete') resolve();
@@ -1082,11 +1095,147 @@ function querySelectorSafe(sel) {
     document.body.appendChild(banner);
   }
 
+  function detectLoginWall() {
+    const pw = document.querySelector('input[type="password"]');
+    if (pw && isElementVisible(pw)) return true;
+    const bodyText = (document.body?.innerText || '').slice(0, 3000);
+    return /\b(?:sign in to apply|log in to apply|create an account to apply)\b/i.test(bodyText) &&
+      document.querySelectorAll('input[type="email"], input[type="file"]').length === 0;
+  }
+
+  function inspectStepFields({ customAnswers = [], profile = {} } = {}) {
+    const candidates = document.querySelectorAll(
+      'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="search"]), textarea, select, [role="combobox"]'
+    );
+    const seenRadioNames = new Set();
+    const fields = [];
+
+    for (const el of candidates) {
+      if (el.closest('#ao-autofill-banner, #ao-selector-picker-hud')) continue;
+      if (!isElementVisible(el) || el.disabled) continue;
+
+      const tag = el.tagName.toLowerCase();
+      const type = (el.getAttribute('role') === 'combobox' ? 'combobox' : (el.type || tag)).toLowerCase();
+      if (type === 'radio' && el.name) {
+        if (seenRadioNames.has(el.name)) continue;
+        seenRadioNames.add(el.name);
+      }
+
+      const label = getControlLabelText(el) || getFieldDescriptor(el);
+      const required = isFieldRequired(el);
+      const options = getControlOptions(el);
+      const selector = derivePickerSelector(el);
+      const customMatch = matchCustomAnswer(label, customAnswers);
+
+      let mappedTo = customMatch ? `custom_answer:${customMatch.normalized_key}` : null;
+      if (!mappedTo) {
+        const hay = normalizeText(`${label} ${el.name} ${el.id} ${el.placeholder}`);
+        if (type === 'file' || /\bresume\b|\bcv\b/.test(hay)) mappedTo = 'resume_upload';
+        else if (/\bfirst name\b|firstname|given name/.test(hay) && profile.first_name) mappedTo = 'first_name';
+        else if (/\blast name\b|lastname|family name|surname/.test(hay) && profile.last_name) mappedTo = 'last_name';
+        else if (type === 'email' || /\bemail\b/.test(hay)) mappedTo = 'email';
+        else if (type === 'tel' || /\bphone\b|\bmobile\b/.test(hay)) mappedTo = 'phone';
+        else if (/\blocation\b|\bcity\b|\baddress\b/.test(hay)) mappedTo = 'location';
+        else if (/\blinkedin\b/.test(hay)) mappedTo = 'linkedin';
+        else if (/\bgithub\b/.test(hay)) mappedTo = 'github';
+        else if (/\bwebsite\b|\bportfolio\b/.test(hay)) mappedTo = 'website';
+        else if (/\bcover letter\b|\bmotivation\b/.test(hay)) mappedTo = 'cover_letter';
+      }
+
+      fields.push({
+        selector,
+        tag,
+        type,
+        name: el.name || '',
+        label,
+        required,
+        options,
+        mappedTo,
+        answerPreview: customMatch ? customMatch.answer_value : null,
+      });
+    }
+
+    const { nextButton, terminalSubmitButton } = classifyActionButtons(document);
+    return {
+      pageUrl: window.location.href,
+      captchaDetected: detectCaptcha(),
+      loginRequired: detectLoginWall(),
+      fields,
+      domSignature: `${window.location.href}|${fields.map((f) => f.selector).join(',')}`,
+      hasNextButton: Boolean(nextButton),
+      nextButtonSelector: nextButton ? derivePickerSelector(nextButton) : null,
+      hasTerminalSubmit: Boolean(terminalSubmitButton),
+      terminalSubmitSelector: terminalSubmitButton ? derivePickerSelector(terminalSubmitButton) : null,
+    };
+  }
+
+  function applySyntheticProbeValues(probeResumeFile = null) {
+    const candidates = document.querySelectorAll(
+      'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="search"]), textarea, select'
+    );
+    for (const el of candidates) {
+      if (el.closest('#ao-autofill-banner, #ao-selector-picker-hud')) continue;
+      if (!isElementVisible(el) || el.disabled || el.readOnly) continue;
+      if (isControlPopulated(el)) continue;
+
+      const tag = el.tagName.toUpperCase();
+      const type = (el.type || '').toLowerCase();
+      const label = normalizeText(getControlLabelText(el));
+
+      if (type === 'file' && probeResumeFile?.fileDataB64) {
+        attachResumeFileToInput(el, probeResumeFile);
+      } else if (tag === 'SELECT') {
+        const opts = getControlOptions(el);
+        if (opts.length) fillSelectControl(el, opts[0].value);
+      } else if (type === 'radio') {
+        const opts = getControlOptions(el);
+        if (opts.length) fillRadioGroupControl(el, opts[0].label || opts[0].value);
+      } else if (type === 'checkbox') {
+        if (isFieldRequired(el) || /agree|consent|terms|privacy|acknowledge/.test(label)) {
+          fillCheckboxControl(el, true);
+        }
+      } else if (type === 'email' || label.includes('email')) {
+        setNativeInputValue(el, 'probe-test@example.invalid');
+      } else if (type === 'tel' || label.includes('phone')) {
+        setNativeInputValue(el, '+10000000000');
+      } else if (type === 'number') {
+        setNativeInputValue(el, el.min ? String(Math.max(1, Number(el.min))) : '2');
+      } else if (type === 'url' || /linkedin|github|website|portfolio/.test(label)) {
+        setNativeInputValue(el, 'https://example.invalid/probe');
+      } else if (label.includes('first name')) {
+        setNativeInputValue(el, 'AutoOffer');
+      } else if (label.includes('last name')) {
+        setNativeInputValue(el, 'Probe');
+      } else {
+        setNativeInputValue(el, 'AutoOffer probe input');
+      }
+    }
+  }
+
+  async function clickWizardNextButton({ nextButtonSelector, timeoutMs = 10000 } = {}) {
+    const btn = nextButtonSelector ? querySelectorSafe(nextButtonSelector) : classifyActionButtons(document).nextButton;
+    if (!btn || !isElementVisible(btn) || btn.disabled) {
+      return { clicked: false, error: 'Next button not found or disabled.' };
+    }
+    const { terminalSubmitButton } = classifyActionButtons(document);
+    if (btn === terminalSubmitButton) {
+      return { clicked: false, blockedSubmit: true, error: 'Refused to click terminal submit button in probe mode.' };
+    }
+
+    const startUrl = window.location.href;
+    const mutation = observeDomMutationWithTimeout(document.body, Math.min(Number(timeoutMs) || 10000, 4000));
+    btn.scrollIntoView({ behavior: 'auto', block: 'center' });
+    btn.click();
+    const mutated = await mutation;
+    return { clicked: true, navigatedOrMutated: mutated || window.location.href !== startUrl };
+  }
+
   async function autofillApplicationForm({
       profile = {},
       coverLetter = '',
       resumeFile = null,
       selectors = {},
+      customAnswers = [],
       submissionMode = 'semi_automated',
       fieldFillScope = 'all_possible',
       timings = {},
@@ -1169,6 +1318,48 @@ function querySelectorSafe(sel) {
 
     await settleFrame();
     if (preSubmitDelayMs > 0) await sleep(Math.min(preSubmitDelayMs, 600));
+
+    if (Array.isArray(customAnswers) && customAnswers.length > 0) {
+      const allControls = document.querySelectorAll(
+        'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="search"]), textarea, select, [role="combobox"]'
+      );
+      for (const el of allControls) {
+        if (filledElements.has(el) || el.closest('#ao-autofill-banner')) continue;
+        if (!isElementVisible(el) || el.disabled || el.readOnly) continue;
+        if (fieldFillScope === 'required_only' && !isFieldRequired(el)) continue;
+
+        const descriptor = getControlLabelText(el) || getFieldDescriptor(el);
+        const match = matchCustomAnswer(descriptor, customAnswers);
+        if (!match || !match.answer_value) continue;
+
+        const tag = el.tagName.toUpperCase();
+        const type = (el.type || '').toLowerCase();
+        let applied = false;
+        if (el.getAttribute('role') === 'combobox') {
+          applied = await fillAriaComboboxControl(el, match.answer_value);
+        } else if (tag === 'SELECT') {
+          applied = fillSelectControl(el, match.answer_value);
+        } else if (type === 'radio') {
+          applied = fillRadioGroupControl(el, match.answer_value);
+        } else if (type === 'checkbox') {
+          applied = fillCheckboxControl(el, match.answer_value);
+        } else {
+          setNativeInputValue(el, match.answer_value);
+          applied = true;
+        }
+        if (applied) {
+          filled.push(`custom:${match.normalized_key}`);
+          filledElements.add(el);
+          intendedMap.set(el, {
+            field: `custom:${match.normalized_key}`,
+            descriptor,
+            value: String(match.answer_value),
+            isFile: false,
+          });
+          if (fieldDelayMs > 0) await sleep(fieldDelayMs);
+        }
+      }
+    }
 
     // Self-verification: confirm DOM retained values/files
     const actuallyFilled = [];
@@ -1410,6 +1601,39 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
   if (request.action === 'submit_application_form') {
     submitApplicationForm(request).then(sendResponse);
+    return true;
+  }
+
+  if (request.action === 'discover_apply_link') {
+    sendResponse(discoverApplyTarget(document, derivePickerSelector));
+    return true;
+  }
+
+  if (request.action === 'inspect_and_probe_step') {
+    const info = inspectStepFields({
+      customAnswers: request.customAnswers || [],
+      profile: request.profile || {},
+    });
+    if (request.fillForNext && info.hasNextButton && !info.captchaDetected && !info.loginRequired) {
+      applySyntheticProbeValues(request.probeResumeFile || null);
+    }
+    sendResponse(info);
+    return true;
+  }
+
+  if (request.action === 'click_wizard_next') {
+    clickWizardNextButton(request).then(sendResponse);
+    return true;
+  }
+
+  if (request.action === 'find_action_buttons') {
+    const { nextButton, terminalSubmitButton } = classifyActionButtons(document);
+    sendResponse({
+      hasNextButton: Boolean(nextButton),
+      nextButtonSelector: nextButton ? derivePickerSelector(nextButton) : null,
+      hasTerminalSubmit: Boolean(terminalSubmitButton),
+      terminalSubmitSelector: terminalSubmitButton ? derivePickerSelector(terminalSubmitButton) : null,
+    });
     return true;
   }
 

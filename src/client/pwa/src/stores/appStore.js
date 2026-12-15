@@ -4,12 +4,14 @@ import { db } from '../../../extension/database/database.js';
 import { migrateLegacySecrets, saveAiConfiguration } from '../../../extension/database/crypto.js';
 import {
     addVacanciesToBlacklist,
+    applyRegistrySelectors,
     clearAiCallHistory,
     clearDraftApplications,
     clearVacancyBlacklist,
     createApplication,
     deleteAiConfiguration,
     deleteApplication,
+    deleteCustomAnswer,
     deleteProfileCascade,
     deleteResume,
     deleteVacanciesBulk,
@@ -17,22 +19,30 @@ import {
     ensureDefaultProfile,
     getOrCreateByName,
     getSetting,
+    getVacancyFormMap,
     hasAiConsent,
     isUrlBlacklisted,
     listAiCallHistory,
+    listCustomAnswers,
     newId,
     nowIso,
     recordAiConsent,
     removeBlacklistByUrl,
     removeBlacklistEntry,
+    rollbackSelector,
     saveAiCallHistoryEntry,
+    saveSelectorManual,
     saveVacancy,
+    saveVacancyFormMap,
     setActiveAiConfiguration,
     setApplicationStatus,
     setDefaultProfile,
     setSetting,
     updateAiHistoryFeedback,
+    upsertCustomAnswer,
 } from '../../../extension/database/repository.js';
+import { ensureBackendDeviceCredentials } from '../services/backendAiClient.js';
+import { requestJson } from '../services/httpClient.js';
 import { seedDatabase } from '../../../extension/database/seed.js';
 import { KNOWN_SKILLS } from '../models/constants.js';
 import {
@@ -100,11 +110,16 @@ export const useAppStore = defineStore('app', {
         currenciesMap: new Map(),
 
         platforms: [],
+        selectors: [],
+        selectorTasks: [],
+        selectorElementTypes: [],
         profiles: [],
         profileResumes: [],
         jobs: [],
         autoapplyJobs: [],
         blacklist: [],
+        customAnswers: [],
+        formMapsByVacancy: new Map(),
         aiConfigs: [],
         aiHistory: [],
         aiConsent: { consented: false, givenAt: null },
@@ -240,10 +255,12 @@ export const useAppStore = defineStore('app', {
                 await Promise.allSettled([
                     this.loadSettings(),
                     this.loadPlatforms(),
+                    this.loadSelectors(),
                     this.loadProfiles(),
                     this.loadJobs(),
                     this.loadAutoApplyJobs(),
                     this.loadBlacklist(),
+                    this.loadCustomAnswers(),
                     this.refreshDisplay(),
                 ]);
                 setupExtensionAutoPairing({
@@ -275,6 +292,7 @@ export const useAppStore = defineStore('app', {
                 await Promise.allSettled([
                     this.loadSettings(),
                     this.loadPlatforms(),
+                    this.loadSelectors(),
                     this.loadProfiles(),
                     this.loadJobs(),
                     this.loadAutoApplyJobs(),
@@ -328,6 +346,7 @@ export const useAppStore = defineStore('app', {
                 await Promise.all([
                     this.loadSettings(),
                     this.loadPlatforms(),
+                    this.loadSelectors(),
                     this.loadProfiles(),
                     this.loadJobs(),
                     this.loadAutoApplyJobs(),
@@ -361,6 +380,7 @@ export const useAppStore = defineStore('app', {
                 workFormats,
                 employmentTypes,
                 currencies,
+                formMaps,
             ] = await Promise.all([
                 db.applications.toArray(),
                 db.companies_dict.toArray(),
@@ -372,6 +392,7 @@ export const useAppStore = defineStore('app', {
                 db.work_formats_dict.toArray(),
                 db.employment_types_dict.toArray(),
                 db.currencies_dict.toArray(),
+                db.vacancy_form_maps.toArray(),
             ]);
 
             this.allApplications = allApps.sort((a, b) => (b.applied_at || '').localeCompare(a.applied_at || ''));
@@ -394,7 +415,94 @@ export const useAppStore = defineStore('app', {
                 if (!prev || (m.created_at || '') > (prev.created_at || '')) matchMap.set(m.vacancy_id, m);
             }
             this.matchByVacancy = matchMap;
+            this.formMapsByVacancy = new Map(formMaps.map((m) => [m.vacancy_id, m]));
             this.storageWeight = await calculateStorageWeight(this.isExtensionConnected);
+        },
+
+        async loadCustomAnswers(profileId = null) {
+            const targetPid = profileId || this.activeProfileId;
+            if (this.isExtensionConnected) {
+                try {
+                    const remote = await callExtension('get_custom_answers', { profileId: targetPid });
+                    if (Array.isArray(remote)) {
+                        if (remote.length) await db.custom_answers.bulkPut(remote);
+                        this.customAnswers = remote;
+                        return;
+                    }
+                } catch (err) {
+                    logger.warn('appStore.loadCustomAnswers', 'Extension custom answers load failed; using local cache', err);
+                }
+            }
+            this.customAnswers = await listCustomAnswers(targetPid || null);
+        },
+
+        async saveCustomAnswer(payload) {
+            const profileId = payload.profile_id || this.activeProfile?.profile_id || (await ensureDefaultProfile()).id;
+            let saved;
+            if (this.isExtensionConnected) {
+                saved = await callExtension('save_custom_answer', {
+                    customAnswer: { ...payload, profile_id: profileId },
+                });
+                if (saved) await db.custom_answers.put(saved);
+            } else {
+                saved = await upsertCustomAnswer({ ...payload, profile_id: profileId });
+            }
+            await this.loadCustomAnswers(profileId);
+            return saved;
+        },
+
+        async removeCustomAnswer(id) {
+            if (this.isExtensionConnected) {
+                await callExtension('delete_custom_answer', { id });
+            }
+            await deleteCustomAnswer(id);
+            await this.loadCustomAnswers();
+        },
+
+        async loadFormMap(vacancyId) {
+            if (!vacancyId) return null;
+            if (this.isExtensionConnected) {
+                try {
+                    const remote = await callExtension('get_form_map', { vacancyId });
+                    if (remote) {
+                        await db.vacancy_form_maps.put(remote);
+                        await this.refreshDisplay();
+                        return remote;
+                    }
+                } catch (err) {
+                    logger.warn('appStore.loadFormMap', 'Extension form map load failed; using local cache', err);
+                }
+            }
+            return getVacancyFormMap(vacancyId);
+        },
+
+        async probeVacancyForm(vacancyId) {
+            if (!this.isExtensionConnected) {
+                throw new Error('Connect the AutoOffer Chrome extension to run a live dry-run form probe.');
+            }
+            const map = await callExtension(
+                'probe_vacancy_form',
+                { vacancyId, profileId: this.activeProfileId, maxSteps: 8 },
+                35000
+            );
+            if (map) {
+                await saveVacancyFormMap({ ...map, steps: map.steps_json });
+            }
+            await this.refreshDisplay();
+            return map;
+        },
+
+        async bulkProbeVacancies(vacancyIds) {
+            if (!this.isExtensionConnected) {
+                throw new Error('Connect the AutoOffer Chrome extension to run bulk form probes.');
+            }
+            const results = await callExtension(
+                'bulk_probe_forms',
+                { vacancyIds, profileId: this.activeProfileId, maxSteps: 8 },
+                90000
+            );
+            await this.refreshDisplay();
+            return results;
         },
 
         async upsertVacancyStatus(vacancyId, newStatus) {
@@ -465,6 +573,150 @@ export const useAppStore = defineStore('app', {
             }
         }
         this.platforms = await db.platforms_dict.toArray();
+        },
+
+        async loadSelectors() {
+            if (this.isExtensionConnected) {
+                try {
+                    const data = await callExtension('get_selectors');
+                    if (Array.isArray(data?.selectors)) {
+                        await db.selectors.clear();
+                        if (data.selectors.length) await db.selectors.bulkPut(data.selectors);
+                        this.selectors = data.selectors;
+                        this.selectorTasks = data.tasks || (await db.selector_tasks_dict.toArray());
+                        this.selectorElementTypes = data.elementTypes || (await db.selector_element_types_dict.toArray());
+                        return;
+                    }
+                } catch (err) {
+                    logger.warn('appStore.loadSelectors', 'Extension selector load failed; using local cache', err);
+                }
+            }
+            const [sels, tasks, elems] = await Promise.all([
+                db.selectors.toArray(),
+                db.selector_tasks_dict.toArray(),
+                db.selector_element_types_dict.toArray(),
+            ]);
+            this.selectors = sels;
+            this.selectorTasks = tasks;
+            this.selectorElementTypes = elems;
+        },
+
+        async saveSelectorEntry(id, selectorString) {
+            if (this.isExtensionConnected) {
+                const saved = await callExtension('save_selector', { id, selectorString });
+                if (saved) await db.selectors.put(saved);
+            } else {
+                await saveSelectorManual(id, selectorString);
+            }
+            await this.loadSelectors();
+        },
+
+        async rollbackSelectorEntry(id) {
+            let ok = false;
+            if (this.isExtensionConnected) {
+                const res = await callExtension('rollback_selector', { id });
+                ok = Boolean(res?.rolledBack);
+            } else {
+                ok = await rollbackSelector(id);
+            }
+            await this.loadSelectors();
+            return ok;
+        },
+
+        async shareSelectorEntry(row) {
+            if (!row?.id || !row.selector_string?.trim()) {
+                throw new Error('Selector string cannot be empty.');
+            }
+            if (this.isExtensionConnected) {
+                return callExtension('share_selector', { id: row.id });
+            }
+            const base = (this.settings.server_base_url || 'http://localhost:8080').replace(/\/+$/, '');
+            const creds = await ensureBackendDeviceCredentials(base);
+            return requestJson(
+                `${creds.baseUrl}/api/selectors`,
+                {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Device-Id': creds.pseudonymousId,
+                        Authorization: `Bearer ${creds.token}`,
+                    },
+                    body: JSON.stringify({
+                        platformId: row.platform_id,
+                        taskId: row.task_id,
+                        elementTypeId: row.element_type_id,
+                        urlPattern: row.url_pattern || null,
+                        kind: row.selector_kind || 'css',
+                        selectorString: row.selector_string,
+                    }),
+                },
+                { timeoutMs: 5000, notifyOnError: false }
+            );
+        },
+
+        async syncRegistryFromServer() {
+            if (this.isExtensionConnected) {
+                const res = await callExtension('manual_sync_registry');
+                await Promise.all([this.loadPlatforms(), this.loadSelectors()]);
+                return res;
+            }
+            const base = (this.settings.server_base_url || 'http://localhost:8080').replace(/\/+$/, '');
+            const [whitelist, boot, selectors] = await Promise.all([
+                requestJson(`${base}/api/registry/whitelist`, {}, { timeoutMs: 5000, notifyOnError: false }),
+                requestJson(`${base}/api/dictionaries/bootstrap`, {}, { timeoutMs: 5000, notifyOnError: false }).catch(() => null),
+                requestJson(`${base}/api/registry/selectors`, {}, { timeoutMs: 5000, notifyOnError: false }),
+            ]);
+            const idByCode = new Map((boot?.platforms || []).map((p) => [p.code, p.id]));
+            const now = nowIso();
+            if (Array.isArray(whitelist)) {
+                await db.transaction('rw', db.platforms_dict, async () => {
+                    for (const r of whitelist) {
+                        const code = r.platformCode ?? r.platform_code;
+                        if (!code) continue;
+                        const perm = r.permissionStatus ?? r.permission_status ?? 'none';
+                        const existing = await db.platforms_dict.where('code').equals(code).first();
+                        if (existing) {
+                            await db.platforms_dict.update(existing.id, {
+                                name: r.name || existing.name,
+                                url: r.url || existing.url,
+                                permission_status: perm,
+                                last_checked_at: now,
+                            });
+                        } else {
+                            await db.platforms_dict.add({
+                                id: idByCode.get(code) || newId(),
+                                name: r.name || code,
+                                code,
+                                url: r.url || `https://${code}`,
+                                permission_status: perm,
+                                last_checked_at: now,
+                            });
+                        }
+                    }
+                });
+            }
+            const platformsMap = new Map((await db.platforms_dict.toArray()).map((p) => [p.code, p.id]));
+            const tasksMap = new Map((await db.selector_tasks_dict.toArray()).map((t) => [t.code, t.id]));
+            const elemMap = new Map((await db.selector_element_types_dict.toArray()).map((e) => [e.code, e.id]));
+            const mapped = [];
+            for (const r of Array.isArray(selectors) ? selectors : []) {
+                const platform_id = platformsMap.get(r.platformCode ?? r.platform_code);
+                const task_id = tasksMap.get(r.taskCode ?? r.task_code);
+                const element_type_id = elemMap.get(r.elementTypeCode ?? r.element_type_code);
+                if (!platform_id || !task_id || !element_type_id) continue;
+                mapped.push({
+                    platform_id,
+                    task_id,
+                    element_type_id,
+                    url_pattern: r.urlPattern ?? r.url_pattern ?? null,
+                    selector_kind: r.selectorKind ?? r.selector_kind ?? 'css',
+                    selector_string: r.selectorString ?? r.selector_string,
+                    version: r.version ?? 1,
+                });
+            }
+            const selectorsApplied = await applyRegistrySelectors(mapped);
+            await Promise.all([this.loadPlatforms(), this.loadSelectors()]);
+            return { whitelistSynced: true, selectorsApplied };
         },
 
         async loadProfiles() {

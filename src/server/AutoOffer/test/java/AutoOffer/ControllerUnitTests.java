@@ -6,6 +6,7 @@ import AutoOffer.dto.auth.DeviceRegisterResponse;
 import AutoOffer.dto.dictionary.BootstrapDictionariesResponse.*;
 import AutoOffer.dto.dictionary.SkillHotwordDto;
 import AutoOffer.dto.dictionary.SkillSearchDto;
+import AutoOffer.dto.registry.AdminPlatformDto;
 import AutoOffer.dto.registry.SelectorReviewQueueItemDto;
 import AutoOffer.dto.registry.WhitelistPlatformDto;
 import AutoOffer.dto.removal.RemovalRequestDto;
@@ -194,6 +195,20 @@ class ControllerUnitTests {
         AdminModerationService moderation = mock(AdminModerationService.class);
         MockMvc platMvc = mvcFor(new AdminPlatformController(moderation));
         UUID platId = UUID.randomUUID();
+        when(moderation.listPlatforms()).thenReturn(List.of(new AdminPlatformDto(
+                platId, "Indeed", "indeed.com", "https://www.indeed.com", "none", null, null, OffsetDateTime.now())));
+        platMvc.perform(get("/api/admin/platforms").principal(adminAuth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].code").value("indeed.com"));
+
+        when(moderation.createPlatform(adminId, "Demo", "demo.test", "https://demo.test", "none", null))
+                .thenReturn(platId);
+        platMvc.perform(post("/api/admin/platforms").principal(adminAuth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Demo\",\"code\":\"demo.test\",\"url\":\"https://demo.test\",\"permissionStatus\":\"none\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(platId.toString()));
+
         doNothing().when(moderation).updatePlatformPermission(platId, adminId, "granted", "email-2026");
         platMvc.perform(patch("/api/admin/platforms/{id}/permission", platId).principal(adminAuth)
             .contentType(MediaType.APPLICATION_JSON)

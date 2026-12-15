@@ -390,6 +390,14 @@
                 <button type="button" class="primary-btn" @click="autoApplyModalOpen = true">
                     AutoApply ({{ selectedIds.size }})
                 </button>
+                <button
+                    type="button"
+                    class="secondary-btn"
+                    :disabled="probingBulk || !store.isExtensionConnected"
+                    @click="runBulkProbe"
+                >
+                    {{ probingBulk ? 'Probing...' : `Probe Forms (${selectedIds.size})` }}
+                </button>
                 <button type="button" class="clear-button" @click="openBulkDeleteConfirm">
                     Delete Selected
                 </button>
@@ -468,6 +476,7 @@ const autoApplyModalOpen = ref(false);
 const bulkDeleteConfirmOpen = ref(false);
 const bulkBlacklistOnDelete = ref(true);
 const bulkDeleting = ref(false);
+const probingBulk = ref(false);
 
 const filterText = ref('');
 const workFormatFilter = ref('');
@@ -789,6 +798,7 @@ function badgesFor(item) {
     if (lvl) out.push({ text: lvl, cls: '' });
     if (emp) out.push({ text: emp, cls: '' });
     if (match?.score != null) out.push({ text: `${match.score}% Match`, cls: 'vacancy-meta-pill--accent' });
+    if (store.formMapsByVacancy.has(item.id)) out.push({ text: 'Form Mapped', cls: 'vacancy-meta-pill--accent' });
     return out;
 }
 
@@ -1041,6 +1051,20 @@ async function confirmBulkDelete() {
         store.notify(err.message, 'error', 6000);
     } finally {
         bulkDeleting.value = false;
+    }
+}
+
+async function runBulkProbe() {
+    probingBulk.value = true;
+    try {
+        const res = await store.bulkProbeVacancies(Array.from(selectedIds.value));
+        const okCount = (res || []).filter((r) => r.status === 'complete' || r.status === 'partial').length;
+        store.notify(`Form probe finished: ${okCount}/${(res || []).length} mapped.`, 'success');
+    } catch (err) {
+        logger.error('VacanciesPage.runBulkProbe', err);
+        store.notify(err.message, 'error', 6000);
+    } finally {
+        probingBulk.value = false;
     }
 }
 

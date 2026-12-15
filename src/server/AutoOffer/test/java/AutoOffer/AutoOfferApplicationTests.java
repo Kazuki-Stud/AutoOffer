@@ -75,7 +75,7 @@ class AutoOfferApplicationTests {
                 "https://demo-board.test/jobs/1001",
                 "Senior Java Developer",
                 "Enterprise Systems",
-                "Stack: Java 21, Spring Boot, PostgreSQL in New York. Contact: Jane Doe. Hiring Manager: John A. Smith. Reach out to Sarah Connor.",
+                "Stack: Java 21, Spring Boot, PostgreSQL in New York. Contact: Jane Doe. Hiring Manager: John A. Smith. Reach out to Sarah Connor. Kontaktas: Ąžuolas Žukauskas. Рекрутер: Иван Петров.",
                 "Gedimino pr. 1",
                 null, null, null, null,
                 null, null, null,
@@ -95,9 +95,13 @@ class AutoOfferApplicationTests {
                 .contains("Contact: [name removed]")
                 .contains("Hiring Manager: [name removed]")
                 .contains("Reach out to [name removed]")
+                .contains("Kontaktas: [name removed]")
+                .contains("Рекрутер: [name removed]")
                 .doesNotContain("Jane Doe")
                 .doesNotContain("John A. Smith")
-                .doesNotContain("Sarah Connor");
+                .doesNotContain("Sarah Connor")
+                .doesNotContain("Ąžuolas Žukauskas")
+                .doesNotContain("Иван Петров");
 
         ArgumentCaptor<SqlParameterSource[]> batchCaptor = ArgumentCaptor.forClass(SqlParameterSource[].class);
         verify(jdbc).batchUpdate(contains("INSERT INTO autooffer.vacancy_skills"), batchCaptor.capture());
@@ -204,6 +208,14 @@ class AutoOfferApplicationTests {
                 platformId, taskId, elementTypeId, "weworkremotely.com", "css", "javascript:alert(1)"
         );
         assertThatThrownBy(() -> selectorController.submit(principal, unsafeReq))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+
+        SelectorController.SubmitSelectorRequest unbalancedReq = new SelectorController.SubmitSelectorRequest(
+                platformId, taskId, elementTypeId, "weworkremotely.com", "css", "a[href*='jobs'"
+        );
+        assertThatThrownBy(() -> selectorController.submit(principal, unbalancedReq))
                 .isInstanceOf(ResponseStatusException.class)
                 .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
                 .isEqualTo(HttpStatus.BAD_REQUEST);

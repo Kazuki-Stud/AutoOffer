@@ -33,6 +33,12 @@ export const routes = [
         meta: { label: 'Jobs & Automation' },
     },
     {
+        path: '/platforms',
+        name: 'platforms',
+        component: () => import('../pages/PlatformsPage.vue'),
+        meta: { label: 'Platforms & Selectors' },
+    },
+    {
         path: '/ai-history',
         name: 'ai-history',
         component: () => import('../pages/AiHistoryPage.vue'),
@@ -49,6 +55,12 @@ export const routes = [
         name: 'settings',
         component: () => import('../pages/SettingsPage.vue'),
         meta: { label: 'Settings' },
+    },
+    {
+        path: '/admin',
+        name: 'admin',
+        component: () => import('../pages/AdminPage.vue'),
+        meta: { label: 'Admin' },
     },
 ];
 

@@ -29,15 +29,18 @@ public class VacancyServiceImpl implements VacancyService {
 private static final String STORAGE_LEVEL_FULL = "full";
 
     private static final Pattern LABELED_NAME_PATTERN = Pattern.compile(
-            "((?i:\\b(?:Contact(?:\\h+person)?|Recruiter|Hiring\\h+Manager|HR(?:\\h+Manager)?|" +
-                    "Talent\\h+Acquisition|Point\\h+of\\h+Contact|Attn|Attention|Reach\\h+out\\h+to)\\b\\h*[:\\-]?\\h*|" +
-                    "\\b(?:Mr|Mrs|Ms|Miss|Dr|Prof)\\.?\\h+))" +
-                    "([A-Z][a-z'’-]+(?:\\h+(?:[A-Z]\\.|[A-Z][a-z'’-]+)){0,2})"
+            "((?iu:\\b(?:Contact(?:\\h+person)?|Recruiter|Hiring\\h+Manager|HR(?:\\h+Manager)?|"
+                    + "Talent\\h+Acquisition|Point\\h+of\\h+Contact|Attn|Attention|Reach\\h+out\\h+to|"
+                    + "Контакт(?:ное\\h+лицо)?|Рекрутер|Kontaktas)\\b\\h*[:\\-]?\\h*|"
+                    + "\\b(?:Mr|Mrs|Ms|Miss|Dr|Prof)\\.?\\h+))"
+                    + "(\\p{Lu}[\\p{L}'’-]+(?:\\h+(?:\\p{Lu}\\.|\\p{Lu}[\\p{L}'’-]+)){0,2})",
+            Pattern.UNICODE_CHARACTER_CLASS
     );
 
     private static final Pattern PROSE_NAME_PATTERN = Pattern.compile(
-            "(?:(?<=\\b(?:to|with|from|by|for|ask|contact|email|message|ping)\\h+)|^)" +
-                    "([A-Z][a-z'’-]{1,24}(?:\\h+[A-Z]\\.)?\\h+[A-Z][a-z'’-]{1,24})\\b"
+            "(?:(?<=\\b(?:to|with|from|by|for|ask|contact|email|message|ping)\\h+)|^)"
+                    + "(\\p{Lu}[\\p{L}'’-]{1,24}(?:\\h+\\p{Lu}\\.)?\\h+\\p{Lu}[\\p{L}'’-]{1,24})\\b",
+            Pattern.UNICODE_CHARACTER_CLASS
     );
 
     private static final Set<String> NON_PERSON_CAPITALIZED_WORDS = Set.of(
@@ -211,7 +214,7 @@ private static final String STORAGE_LEVEL_FULL = "full";
             return false;
         }
         for (String part : parts) {
-            String clean = part.replaceAll("[^A-Za-z]", "").toLowerCase(Locale.ROOT);
+            String clean = part.replaceAll("[^\\p{L}]", "").toLowerCase(Locale.ROOT);
             if (clean.isEmpty()) {
                 return false;
             }

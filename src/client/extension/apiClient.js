@@ -1,5 +1,5 @@
 import { db } from './database/database.js';
-import { ensureDeviceState, getAuthToken, setAuthToken } from './database/crypto.js';
+import { clearAuthToken, ensureDeviceState, getAuthToken, setAuthToken } from './database/crypto.js';
 import {
     allowedSyncLevel, applyRegistrySelectors, getSetting, markSynced, nowIso
 } from './database/repository.js';
@@ -9,33 +9,44 @@ async function baseUrl() {
     return (url || 'http://localhost:8080').replace(/\/+$/, '');
 }
 
-export async function ensureRegisteredDevice() {
+export async function ensureRegisteredDevice({ forceRefresh = false } = {}) {
+    const base = await baseUrl();
     const state = await ensureDeviceState();
-    let token = await getAuthToken();
+    let token = forceRefresh ? null : await getAuthToken(base);
     if (token) return { pseudonymousId: state.pseudonymous_id, token };
 
-    const res = await fetch(`${await baseUrl()}/api/devices/register`, {
+    const res = await fetch(`${base}/api/devices/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pseudonymousId: state.pseudonymous_id }),
     });
     if (!res.ok) throw new Error(`Device registration failed: ${res.status}`);
     const body = await res.json();
-    await setAuthToken(body.token);
+    await setAuthToken(body.token, base);
     return { pseudonymousId: state.pseudonymous_id, token: body.token };
 }
 
 async function deviceFetch(path, options = {}) {
-    const { pseudonymousId, token } = await ensureRegisteredDevice();
-    return fetch(`${await baseUrl()}${path}`, {
-        ...options,
-        headers: {
-            'Content-Type': 'application/json',
-            'X-Device-Id': pseudonymousId,
-            'Authorization': `Bearer ${token}`,
-            ...(options.headers || {}),
-        },
-    });
+    const base = await baseUrl();
+    const doFetch = async (forceRefresh = false) => {
+        const { pseudonymousId, token } = await ensureRegisteredDevice({ forceRefresh });
+        return fetch(`${base}${path}`, {
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Device-Id': pseudonymousId,
+                'Authorization': `Bearer ${token}`,
+                ...(options.headers || {}),
+            },
+        });
+    };
+
+    const res = await doFetch(false);
+    if (res.status === 401) {
+        await clearAuthToken();
+        return doFetch(true);
+    }
+    return res;
 }
 
 /** US 1.1: refresh platform whitelist permission_status and insert newly added server boards. */

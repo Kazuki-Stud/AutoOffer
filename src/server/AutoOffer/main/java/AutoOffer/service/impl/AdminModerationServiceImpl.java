@@ -1,6 +1,7 @@
 package AutoOffer.service.impl;
 
 import AutoOffer.configuration.CacheNames;
+import AutoOffer.dto.registry.AdminPlatformDto;
 import AutoOffer.dto.registry.SelectorReviewQueueItemDto;
 import AutoOffer.dto.removal.RemovalRequestDto;
 import AutoOffer.service.AdminModerationService;
@@ -43,6 +44,73 @@ public class AdminModerationServiceImpl implements AdminModerationService {
 
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate namedJdbc;
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AdminPlatformDto> listPlatforms() {
+        return jdbc.query("""
+                SELECT id, name, code, url, permission_status, permission_reference,
+                       permission_granted_at, updated_at
+                  FROM autooffer.platforms_dict
+                 ORDER BY name ASC
+                """,
+                (rs, n) -> new AdminPlatformDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("name"),
+                        rs.getString("code"),
+                        rs.getString("url"),
+                        rs.getString("permission_status"),
+                        rs.getString("permission_reference"),
+                        rs.getObject("permission_granted_at", OffsetDateTime.class),
+                        rs.getObject("updated_at", OffsetDateTime.class)));
+    }
+
+    @Override
+    @Transactional
+    @CacheEvict(cacheNames = {CacheNames.WHITELIST, CacheNames.DICTIONARIES_BOOTSTRAP}, allEntries = true)
+    public UUID createPlatform(
+            UUID adminId,
+            String name,
+            String code,
+            String url,
+            String permissionStatus,
+            String permissionReference) {
+        String effectiveStatus = (permissionStatus == null || permissionStatus.isBlank())
+                ? "none"
+                : permissionStatus.trim();
+        if (STATUS_GRANTED.equals(effectiveStatus)
+                && (permissionReference == null || permissionReference.isBlank())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "permissionReference is required when granting permission");
+        }
+        String cleanRef = (permissionReference == null || permissionReference.isBlank())
+                ? null
+                : permissionReference.trim();
+
+        return namedJdbc.queryForObject("""
+                INSERT INTO autooffer.platforms_dict (
+                    name, code, url, permission_status, permission_granted_at,
+                    permission_reference, approved_by_admin_id
+                ) VALUES (
+                    :name,
+                    lower(:code),
+                    :url,
+                    :status,
+                    CASE WHEN :status = 'granted' THEN now() ELSE NULL END,
+                    :ref,
+                    CASE WHEN :status = 'granted' THEN CAST(:adminId AS uuid) ELSE NULL END
+                )
+                RETURNING id
+                """,
+                new MapSqlParameterSource()
+                        .addValue("name", name.trim())
+                        .addValue("code", code.trim())
+                        .addValue("url", url.trim())
+                        .addValue("status", effectiveStatus)
+                        .addValue("ref", cleanRef)
+                        .addValue("adminId", adminId),
+                UUID.class);
+    }
 
     @Override
     @Transactional

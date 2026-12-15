@@ -51,9 +51,11 @@ for (const vp of VIEWPORTS) {
 
         for (const [label, urlRe] of [
             ['Applications', /#\/applications/],
-            ['Jobs & Automation', /#\/jobs/],
-            ['Profile & Resumes', /#\/profile/],
-            ['AI History', /#\/ai-history/],
+            ['Jobs', /#\/jobs/],
+            ['Platforms', /#\/platforms/],
+            ['Profile', /#\/profile/],
+            ['History', /#\/ai-history/],
+            ['Admin', /#\/admin/],
             ['Settings', /#\/settings/],
         ]) {
             await page.getByRole('link', { name: label, exact: true }).click();
@@ -110,7 +112,7 @@ test('toggles theme, scales text, and validates Profile form', async ({ page }) 
     await page.locator('#display-density').selectOption('compact');
     await expect(html).toHaveAttribute('data-density', 'compact');
 
-    await page.getByRole('link', { name: 'Profile & Resumes', exact: true }).click();
+    await page.getByRole('link', { name: 'Profile', exact: true }).click();
     await expect(page).toHaveURL(/#\/profile/);
     await page.getByRole('button', { name: 'Save Profile Changes' }).click();
     await expect(page.getByText('First name, last name, and valid email are required.')).toBeVisible();
@@ -161,7 +163,7 @@ for (const vp of MODAL_VIEWPORTS) {
             await page.goto('./');
             await expect(page.locator('.header-brand-title')).toHaveText('AutoOffer');
 
-            await page.getByRole('link', { name: 'Profile & Resumes', exact: true }).click();
+            await page.getByRole('link', { name: 'Profile', exact: true }).click();
             await page.locator('#prof-first').fill('Jane');
             await page.locator('#prof-last').fill('Doe');
             await page.locator('#prof-email').fill('jane@example.com');

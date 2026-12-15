@@ -32,9 +32,14 @@ public class SelectorServiceImpl implements SelectorService {
             String urlPattern,
             String kind,
             String selectorString) {
-        if (UNSAFE.matcher(selectorString).find()) {
+        String trimmed = selectorString == null ? "" : selectorString.trim();
+        if (trimmed.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selector must not be blank");
+        }
+        if (UNSAFE.matcher(trimmed).find()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selector must not contain scripts or URLs");
         }
+        validateSelectorSyntax(trimmed, kind);
         return jdbc.queryForObject("""
                 SELECT autooffer.submit_selector(
                     CAST(:deviceId AS uuid),
@@ -53,7 +58,62 @@ public class SelectorServiceImpl implements SelectorService {
                         .addValue("elementTypeId", elementTypeId)
                         .addValue("urlPattern", urlPattern)
                         .addValue("kind", kind)
-                        .addValue("selectorString", selectorString),
+                        .addValue("selectorString", trimmed),
                 UUID.class);
+    }
+
+    private static void validateSelectorSyntax(String selector, String kind) {
+        int parens = 0;
+        int brackets = 0;
+        char activeQuote = 0;
+        boolean escaped = false;
+
+        for (int i = 0; i < selector.length(); i++) {
+            char ch = selector.charAt(i);
+            if (escaped) {
+                escaped = false;
+                continue;
+            }
+            if (ch == '\\') {
+                escaped = true;
+                continue;
+            }
+            if (activeQuote != 0) {
+                if (ch == activeQuote) {
+                    activeQuote = 0;
+                }
+                continue;
+            }
+            if (ch == '\'' || ch == '"') {
+                activeQuote = ch;
+            } else if (ch == '(') {
+                parens++;
+            } else if (ch == ')') {
+                parens--;
+                if (parens < 0) {
+                    throw new ResponseStatusException(
+                            HttpStatus.BAD_REQUEST, "Selector has unbalanced parentheses");
+                }
+            } else if (ch == '[') {
+                brackets++;
+            } else if (ch == ']') {
+                brackets--;
+                if (brackets < 0) {
+                    throw new ResponseStatusException(
+                            HttpStatus.BAD_REQUEST, "Selector has unbalanced brackets");
+                }
+            }
+        }
+        if (activeQuote != 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selector has unclosed quote");
+        }
+        if (parens != 0 || brackets != 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Selector has unbalanced brackets or parentheses");
+        }
+        if ("css".equals(kind) && selector.matches(".*[>,+~]\\s*$")) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "CSS selector must not end with a dangling combinator");
+        }
     }
 }
