@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { Buffer } from 'node:buffer';
+import { execSync, spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -259,3 +260,57 @@ for (const vp of MODAL_VIEWPORTS) {
         }
 });
 }
+
+test('first-visit offline reload renders full PWA UI from Service Worker precache', async ({ browser }) => {
+    const pwaDir = path.resolve(__dirname, '..');
+    execSync('npm run build', { cwd: pwaDir, stdio: 'pipe' });
+
+    const previewUrl = 'http://127.0.0.1:4179/AutoOffer/';
+    const previewProc = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', '4179', '--strictPort'], {
+        cwd: pwaDir,
+        stdio: 'ignore',
+        shell: process.platform === 'win32',
+    });
+
+    try {
+        let ready = false;
+        for (let i = 0; i < 30; i++) {
+            try {
+                const res = await fetch(previewUrl);
+                if (res.ok) {
+                    ready = true;
+                    break;
+                }
+            } catch {
+                // waiting for preview server
+            }
+            await new Promise((r) => setTimeout(r, 300));
+        }
+        expect(ready, 'vite preview server did not start in time').toBe(true);
+
+        const context = await browser.newContext();
+        const page = await context.newPage();
+        await page.goto(previewUrl);
+        await expect(page.locator('.header-brand-title')).toHaveText('AutoOffer');
+
+        const swCachedCount = await page.evaluate(async () => {
+            await navigator.serviceWorker.ready;
+            const keys = await caches.keys();
+            let total = 0;
+            for (const k of keys) {
+                const cache = await caches.open(k);
+                total += (await cache.keys()).length;
+            }
+            return total;
+        });
+        expect(swCachedCount).toBeGreaterThan(6);
+
+        await context.setOffline(true);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await expect(page.locator('.header-brand-title')).toHaveText('AutoOffer');
+        await expect(page.locator('main')).toBeVisible();
+        await context.close();
+    } finally {
+        previewProc.kill('SIGTERM');
+    }
+});

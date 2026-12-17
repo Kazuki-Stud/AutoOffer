@@ -109,7 +109,7 @@ Why this is fast and secure:
 |---|---|---|---:|---|
 | `autooffer-jre-base:26-alpine` | Reusable minimal Java 26 runtime base with non-root user & TLS certs | `alpine:3.21` + `eclipse-temurin:26-jdk-alpine` (`jlink`) — tiny musl Linux footprint | Base for `289 MB` app | Custom `jlink` JRE (`--strip-debug --no-man-pages --no-header-files --compress=zip-6`), non-root `appuser` (1001) |
 | `autooffer-server:0.1.0` | Runs AutoOffer REST API, Liquibase migrations & ClickHouse ETL | `autooffer-jre-base:26-alpine` (or internal `jre-base` stage) | **289 MB** *(was 668 MB)* | Multi-stage build, `jlink` JRE, Spring Boot layered extraction (`-Djarmode=tools`), BuildKit Gradle cache mount, trimmed `.dockerignore`, built-in `wget` healthcheck, tuned JVM flags |
-| `postgres:16.6-alpine` | OLTP public vacancy/selector registry & least-privilege RBAC roles | Official `postgres:16.6-alpine` — official Alpine image with `pg_isready` & secret support | 393 MB | Alpine variant, tuned `shared_buffers=48MB`, `work_mem=2MB` |
+| `pgvector/pgvector:pg16` | OLTP public vacancy/selector registry, least-privilege RBAC & HNSW RAG vector store | Official `pgvector/pgvector:pg16` — PostgreSQL 16 with `vector` extension & secret support | 428 MB | `pgvector` HNSW support, tuned `shared_buffers=48MB`, `work_mem=2MB` |
 | `clickhouse/clickhouse-server:24.8-alpine` | OLAP warehouse for salary medians & skill-demand data marts | Official `clickhouse-server:24.8-alpine` — Alpine columnar engine | 677 MB | Alpine variant, schema & materialized views initialized on boot |
 | `redis:7.4-alpine` | Distributed TTL cache (`whitelist`, `selectors`, `dictionaries`, `hotwords`) | Official `redis:7.4-alpine` — minimal memory footprint | 58 MB | Ephemeral LRU cache (`--maxmemory 48mb --save "" --appendonly no`) |
 | `prom/prometheus:v2.54.1` | Scrapes `/actuator/prometheus` and evaluates alert rules | Official `prom/prometheus:v2.54.1` — pinned release with BusyBox `wget` | 386 MB | 3-day TSDB retention |
@@ -126,7 +126,7 @@ Why this is fast and secure:
 |---|---|---|---|---|---|
 | `autooffer-server` | Spring Boot REST API, Liquibase migrations, ClickHouse ETL | `8080:8080` (`5005:5005` dev) | None (stateless) | `wget` `/actuator/health/liveness` (30s) | `1.0` / `384M` |
 | `autooffer-postgres` | OLTP PostgreSQL registry & RBAC roles | `5432:5432` (dev) | `pg_data`, `./docker/postgres/init` | `pg_isready` (10s) | `0.75` / `256M` |
-| `autooffer-clickhouse` | OLAP analytical warehouse | `8123:8123` (dev) | `ch_data`, `./docker/clickhouse/init` | `wget` `/ping` (10s) | `0.75` / `384M` |
+| `autooffer-clickhouse` | OLAP analytical warehouse | `8123:8123` (dev) | `ch_data`, `./docker/clickhouse/init` | `wget` `/ping` (10s) | `0.75` / `640M` |
 | `autooffer-redis` | Distributed API response cache | `6379:6379` (dev) | None (LRU ephemeral) | `redis-cli ping` (10s) | `0.25` / `64M` |
 | `autooffer-prometheus` | Metrics scraping & alert rules | Internal `9090` | `prom_data`, `./docker/prometheus/*` | `wget` `/-/healthy` (15s) | `0.25` / `160M` |
 | `autooffer-alertmanager` | Alert grouping & webhook dispatch | Internal `9093` | `./docker/alertmanager/*` | `wget` `/-/healthy` (15s) | `0.15` / `48M` |
@@ -155,7 +155,19 @@ Why this is fast and secure:
 | `JWT_SECRET`, `JWT_EXPIRATION_MS` | All | Admin HS256 JWT signing key (>= 32 chars) & TTL (`86400000` ms) |
 | `DEVICE_TOKEN_PEPPER` | All | HMAC-SHA-256 pepper for pseudonymous device bearer tokens |
 | `CH_URL`, `CH_DB`, `CH_USER`, `CH_PASSWORD` | Full | ClickHouse HTTP endpoint (`http://clickhouse:8123`) & ETL credentials |
-| `GRAFANA_PORT`, `GRAFANA_ADMIN_USER`, `GRAFANA_ADMIN_PASSWORD` | Full | Grafana host port (`3000`) & admin credentials |
+| `SERVER_BIND_IP` | `prod-lite` | Host bind IP for exposed API port (default `127.0.0.1` in `prod-lite`) |
+| `TEST_DB_NAME` | `test` | Isolated test database name (`autooffer_test_db`) |
+| `JAVA_OPTS` | All | JVM heap/GC/metaspace flags (`-XX:+UseSerialGC`, JDWP `:5005` in dev override) |
+| `APP_CORS_ALLOWED_ORIGINS` | All | Comma-separated CORS origin patterns (`localhost`, `127.0.0.1`, GitHub Pages, `chrome-extension://*`) |
+| `AI_ENABLED` | All | Enables or disables backend AI task orchestration (`true`/`false`) |
+| `LLM_PRIMARY_PROVIDER`, `LLM_PRIMARY_MODEL`, `LLM_PRIMARY_URL`, `LLM_API_KEY` | AI | Primary reasoning LLM endpoint and server-owned API key |
+| `LLM_FAST_PROVIDER`, `LLM_FAST_MODEL`, `LLM_FAST_URL`, `LLM_FAST_API_KEY` | AI | Fast/cost-efficient LLM for context compression and routine selector triage |
+| `LLM_FALLBACK_PROVIDER`, `LLM_FALLBACK_MODEL`, `LLM_FALLBACK_URL`, `LLM_FALLBACK_API_KEY` | AI | Automatic failover provider (e.g., local Ollama `llama3.2` or secondary HTTPS LLM) |
+| `LLM_EMBEDDING_MODEL`, `LLM_EMBEDDING_URL` | AI / RAG | Embedding model & endpoint for `pgvector(1536)` Markdown KB search |
+| `AI_RATE_LIMIT_PER_MIN`, `AI_TIMEOUT_MS`, `AI_KB_EXTERNAL_DIR` | AI / RAG | Per-device request rate limit (`20`), LLM HTTP timeout (`25000` ms), optional external `.md` KB folder |
+| `POSTGRES_PASSWORD_FILE`, `DB_MIGRATOR_PASSWORD_FILE`, `DB_APP_PASSWORD_FILE` | `prod`, `prod-lite` | Docker Secret paths (`/run/secrets/*`) injected safely instead of plaintext env vars |
+| `JWT_SECRET_FILE`, `DEVICE_TOKEN_PEPPER_FILE`, `CH_PASSWORD_FILE`, `GF_SECURITY_ADMIN_PASSWORD__FILE`, `LLM_API_KEY_FILE` | `prod`, `prod-lite` | Docker Secret paths (`/run/secrets/*`) for JWT, device HMAC pepper, ClickHouse, Grafana & LLM key |
+| `GRAFANA_PORT`, `GRAFANA_ADMIN_USER`, `GRAFANA_ADMIN_PASSWORD` | Full | Grafana host port (`3000`) & admin credentials (required in Compose without default password) |
 
 ---
 

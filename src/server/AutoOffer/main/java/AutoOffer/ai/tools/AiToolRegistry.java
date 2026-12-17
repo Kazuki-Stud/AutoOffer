@@ -62,7 +62,7 @@ public class AiToolRegistry {
     public ToolResult getSkillDemandAnalytics(String positionQuery) {
         if (clickHouse != null) {
             try {
-                String safePos = (positionQuery == null ? "" : positionQuery).replace("'", "");
+                String safePos = sanitizeClickHouseSearchTerm(positionQuery);
                 String sql = safePos.isBlank()
                         ? "SELECT position_name, skill_name, total_vacancies FROM autooffer_olap.v_top_skills_by_position WHERE skill_rank <= 5 LIMIT 10"
                         : "SELECT position_name, skill_name, total_vacancies FROM autooffer_olap.v_top_skills_by_position WHERE position_name ILIKE '%"
@@ -178,5 +178,15 @@ public class AiToolRegistry {
                 ? "No existing registry selectors for platform " + platformCode
                 : "Existing Approved Selectors:\n" + String.join("\n", rows);
         return new ToolResult("lookup_registry_selectors", block, List.of("PostgreSQL:v_registry_selectors"));
+    }
+
+    private static String sanitizeClickHouseSearchTerm(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String cleaned = raw.replaceAll("[^\\p{L}\\p{N}\\s+#./-]", "")
+                .replaceAll("\\s+", " ")
+                .trim();
+        return cleaned.length() > 80 ? cleaned.substring(0, 80) : cleaned;
     }
 }

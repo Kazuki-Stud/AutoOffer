@@ -80,8 +80,10 @@ class GlobalExceptionHandlerTest {
         DataAccessException conflict = new RecoverableDataAccessException("dup", new SQLException("dup", "23505"));
         assertThat(handler.handleDatabaseError(conflict).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
 
-        DataAccessException check = new RecoverableDataAccessException("chk", new SQLException("chk", "23514"));
-        assertThat(handler.handleDatabaseError(check).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        DataAccessException check = new RecoverableDataAccessException("chk", new SQLException("violates constraint vacancies_salary_order", "23514"));
+        var checkRes = handler.handleDatabaseError(check);
+        assertThat(checkRes.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(checkRes.getBody().message()).doesNotContain("vacancies_salary_order");
 
         DataAccessException priv = new RecoverableDataAccessException("priv", new SQLException("priv", "42501"));
         assertThat(handler.handleDatabaseError(priv).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);

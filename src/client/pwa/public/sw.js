@@ -1,12 +1,14 @@
-const CACHE_NAME = 'autooffer-pwa-v7';
-const ASSETS = [
-'./',
-'./index.html',
-'./manifest.webmanifest',
-'./image.svg',
-'./icon-192.png',
-'./icon-512.png'
-];
+const CACHE_NAME = 'autooffer-pwa-v8';
+const PRECACHE_BUILD_ASSETS = [];
+const ASSETS = Array.from(new Set([
+    './',
+    './index.html',
+    './manifest.webmanifest',
+    './image.svg',
+    './icon-192.png',
+    './icon-512.png',
+    ...PRECACHE_BUILD_ASSETS,
+]));
 
 self.addEventListener('install', (event) => {
 event.waitUntil(

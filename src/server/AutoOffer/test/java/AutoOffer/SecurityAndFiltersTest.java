@@ -162,7 +162,17 @@ class SecurityAndFiltersTest {
         mvc.perform(get("/api/health"))
                 .andExpect(status().isOk())
                 .andExpect(header().exists(CorrelationIdFilter.HEADER_NAME))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("X-Frame-Options", "DENY"))
+                .andExpect(header().string("Referrer-Policy", "no-referrer"))
+                .andExpect(header().string("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"))
                 .andExpect(jsonPath("$.status").value("UP"));
+
+        mvc.perform(get("/actuator/prometheus").with(req -> {
+                    req.setRemoteAddr("203.0.113.50");
+                    return req;
+                }))
+                .andExpect(status().isUnauthorized());
 
         mvc.perform(post("/api/vacancies").contentType("application/json").content("{}"))
                 .andExpect(status().isUnauthorized())

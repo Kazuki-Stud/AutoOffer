@@ -2,7 +2,7 @@ const UUID_RE  = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 const ISO_RE   = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const URL_RE   = /^https?:\/\//i;
-const UNSAFE_SELECTOR_RE = /(javascript:|<\s*script|https?:\/\/|data:)/i;
+const UNSAFE_SELECTOR_RE = /(javascript:|vbscript:|data:|blob:|file:|https?:\/\/|<\s*[a-z/!]|(?:^|[\s"'\[;])on(?:abort|blur|change|click|dblclick|error|focus|input|keydown|keypress|keyup|load|mousedown|mousemove|mouseout|mouseover|mouseup|reset|resize|scroll|select|submit|unload|pointer\w+|touch\w+)\s*=|expression\s*\(|url\s*\(|@import|-moz-binding|behavior\s*:|\\[0-9a-f]{2,6}|[\x00-\x1f\x7f])/i;
 
 export const ENUMS = {
   permission_status: ['none', 'pending', 'granted'],

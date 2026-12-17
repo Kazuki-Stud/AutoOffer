@@ -212,10 +212,26 @@ class AutoOfferApplicationTests {
                 .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
                 .isEqualTo(HttpStatus.BAD_REQUEST);
 
-        SelectorController.SubmitSelectorRequest unbalancedReq = new SelectorController.SubmitSelectorRequest(
-                platformId, taskId, elementTypeId, "weworkremotely.com", "css", "a[href*='jobs'"
+        for (String badSelector : List.of(
+                "<img src=x onerror=alert(1)>",
+                "div[style*='expression(alert(1))']",
+                "div { background: url(https://evil.test) }",
+                "\\6a avascript:alert(1)",
+                "(((((((((((.foo)))))))))))",
+                "a[href*='jobs'")) {
+            SelectorController.SubmitSelectorRequest badReq = new SelectorController.SubmitSelectorRequest(
+                    platformId, taskId, elementTypeId, "weworkremotely.com", "css", badSelector
+            );
+            assertThatThrownBy(() -> selectorController.submit(principal, badReq))
+                    .isInstanceOf(ResponseStatusException.class)
+                    .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                    .isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+
+        SelectorController.SubmitSelectorRequest badXpathReq = new SelectorController.SubmitSelectorRequest(
+                platformId, taskId, elementTypeId, "weworkremotely.com", "xpath", "div.title"
         );
-        assertThatThrownBy(() -> selectorController.submit(principal, unbalancedReq))
+        assertThatThrownBy(() -> selectorController.submit(principal, badXpathReq))
                 .isInstanceOf(ResponseStatusException.class)
                 .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
                 .isEqualTo(HttpStatus.BAD_REQUEST);

@@ -103,7 +103,7 @@ Multi-stage `Dockerfile` layer separation and secret-aware `exec` entrypoint (PI
     ENV JAVA_OPTS="-XX:MaxRAMPercentage=40.0 -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=32m -XX:MaxDirectMemorySize=32m -XX:+UseSerialGC -Xss256k -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/urandom"
     HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
         CMD wget -q -O /dev/null http://localhost:8080/actuator/health/readiness || exit 1
-    ENTRYPOINT ["sh", "-c", "for v in DB_APP_PASSWORD DB_MIGRATOR_PASSWORD JWT_SECRET DEVICE_TOKEN_PEPPER CH_PASSWORD; do eval fp=\\${${v}_FILE:-}; if [ -n \"$fp\" ] && [ -f \"$fp\" ]; then export \"$v=$(tr -d '\\r\\n' < \"$fp\")\"; fi; done; exec java $JAVA_OPTS org.springframework.boot.loader.launch.JarLauncher"]
+    ENTRYPOINT ["sh", "-c", "for v in DB_APP_PASSWORD DB_MIGRATOR_PASSWORD JWT_SECRET DEVICE_TOKEN_PEPPER CH_PASSWORD LLM_API_KEY LLM_FAST_API_KEY LLM_FALLBACK_API_KEY; do eval fp=\\${${v}_FILE:-}; if [ -n \"$fp\" ] && [ -f \"$fp\" ]; then export \"$v=$(tr -d '\\r\\n' < \"$fp\")\"; fi; done; exec java $JAVA_OPTS org.springframework.boot.loader.launch.JarLauncher"]
 
 #### Diagrams
 

@@ -208,11 +208,11 @@ class AiCoreUnitTests {
 
         var selChecked = post.postprocess(
                 AiTaskType.SELECTOR_HELP,
-                "{\"proposals\":[{\"target\":\"title\",\"selector\":\"javascript:alert(1)\"},{\"target\":\"link\",\"selector\":\"a.job\"}]}",
+                "{\"proposals\":[{\"target\":\"title\",\"selector\":\"javascript:alert(1)\"},{\"target\":\"img\",\"selector\":\"<img onerror=alert(1)>\"},{\"target\":\"link\",\"selector\":\"a.job\"}]}",
                 true,
                 List.of(),
                 null);
-        assertThat(selChecked.structuredOutput()).containsEntry("safety_filtered_count", 1);
+        assertThat(selChecked.structuredOutput()).containsEntry("safety_filtered_count", 2);
 
         NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
         ModelRouter router = mock(ModelRouter.class);
@@ -232,7 +232,9 @@ class AiCoreUnitTests {
         ClickHouseClient ch = mock(ClickHouseClient.class);
         when(ch.queryJson(anyString())).thenReturn("{\"data\":[{\"position_name\":\"Backend\",\"skill_name\":\"Java\",\"total_vacancies\":10}]}");
         AiToolRegistry toolRegistry = new AiToolRegistry(jdbc, singleProvider(ch), rag, omProvider);
-        assertThat(toolRegistry.getSkillDemandAnalytics("Backend").contextBlock()).contains("Java");
+        assertThat(toolRegistry.getSkillDemandAnalytics("Backend\\'; DROP TABLE x; --").contextBlock()).contains("Java");
+        verify(ch).queryJson(org.mockito.ArgumentMatchers.argThat(sql ->
+                !sql.contains("\\") && !sql.contains(";") && sql.contains("Backend DROP TABLE x --")));
         assertThat(toolRegistry.searchKnowledgeBase("bullets", "ats_cv", 2).citations()).isNotEmpty();
 
         @SuppressWarnings("unchecked")
