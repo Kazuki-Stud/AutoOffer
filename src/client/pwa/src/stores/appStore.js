@@ -911,6 +911,34 @@ export const useAppStore = defineStore('app', {
             await this.refreshDisplay();
         },
 
+        async attachFileToResume(resumeId, profileId, pendingFile) {
+            const targetProfileId = profileId || this.activeProfileId || (await ensureDefaultProfile()).id;
+            let existing = resumeId ? await db.resumes.get(resumeId) : null;
+            if (!existing && this.isExtensionConnected) {
+                const list = await callExtension('get_resumes', { profileId: targetProfileId }).catch(() => []);
+                existing = (resumeId ? list.find((r) => r.id === resumeId) : null) || list[0] || null;
+            }
+            let skillNames = [];
+            if (Array.isArray(existing?.skills) && existing.skills.length) {
+                skillNames = existing.skills;
+            } else if (Array.isArray(existing?.skill_ids) && existing.skill_ids.length) {
+                const rows = await db.skills.bulkGet(existing.skill_ids);
+                skillNames = rows.filter(Boolean).map((s) => s.name);
+            }
+            await this.saveResume(
+                {
+                    id: existing?.id || newId(),
+                    profile_id: targetProfileId,
+                    title: existing?.title || pendingFile.file_name.replace(/\.[^.]+$/, '').slice(0, 150) || 'Uploaded Resume',
+                    summary: existing?.summary || null,
+                    plain_text: existing?.plain_text || `Attached resume file: ${pendingFile.file_name}`,
+                    skills: skillNames,
+                },
+                pendingFile
+            );
+            return this.activeResumeId;
+        },
+
         async loadJobs() {
             if (this.isExtensionConnected) {
                 try {

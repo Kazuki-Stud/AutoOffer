@@ -114,5 +114,48 @@ describe('Batch B: Rich Form Controls, Button Safety Classifier & Apply-Link Dis
             </form>
         `;
         expect(discoverApplyTarget(document).hasFormHere).toBe(true);
+
+        document.body.innerHTML = `
+            <div class="upload-dropzone">
+                <label for="cv-file">Upload Resume</label>
+                <input type="file" id="cv-file" style="opacity: 0;" />
+            </div>
+        `;
+        expect(discoverApplyTarget(document).hasFormHere).toBe(true);
+
+        const host = document.createElement('div');
+        const shadow = host.attachShadow({ mode: 'open' });
+        shadow.innerHTML = '<input type="email" name="candidate_email" />';
+        document.body.replaceChildren(host);
+        expect(discoverApplyTarget(document).hasFormHere).toBe(true);
+
+        document.body.innerHTML = `
+            <main>
+                <h1>Complete your application</h1>
+                <a id="continue-cta" href="https://smartapply.indeed.com/beta/indeedapply/form/contact-info">
+                    Continue to contact information
+                </a>
+            </main>
+        `;
+        const preflightDiscovery = discoverApplyTarget(document, (el) => `#${el.id}`);
+        expect(preflightDiscovery.hasFormHere).toBe(false);
+        expect(preflightDiscovery.clickableSelector).toBe('#continue-cta');
+        expect(classifyActionButtons(document).nextButton?.id).toBe('continue-cta');
+
+        document.body.innerHTML = `
+            <div class="awsm-job-form-inner">
+                <form id="awsm-application-form">
+                    <label for="awsm-applicant-name">Full Name *</label>
+                    <input type="text" name="awsm_applicant_name" id="awsm-applicant-name" required />
+                    <label for="awsm-applicant-email">Email *</label>
+                    <input type="email" name="awsm_applicant_email" id="awsm-applicant-email" required />
+                    <input name="awsm_form_privacy_policy" id="awsm_form_privacy_policy" value="yes" type="checkbox" required />
+                    <label for="awsm_form_privacy_policy">By using this form you agree with the storage and handling of your data by this website. *</label>
+                </form>
+            </div>
+        `;
+        const consentCb = document.getElementById('awsm_form_privacy_policy');
+        expect(fillCheckboxControl(consentCb, true)).toBe(true);
+        expect(consentCb.checked).toBe(true);
     });
 });

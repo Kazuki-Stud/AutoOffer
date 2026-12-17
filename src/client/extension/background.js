@@ -1298,11 +1298,50 @@ async function autofillAllFrames(tabId, payload) {
 }
 
 const PROBE_DUMMY_PDF_B64 = btoa('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF');
+const TRANSIENT_APPLY_URL_RE = /\/(?:preflight-check|auth|login|signin|sso)(?:[/?#]|$)/i;
+
+async function waitForProbeSettle(tabId, timeoutMs = 9000, opts = {}) {
+    for (let hop = 0; hop < 2; hop++) {
+        const res = await sendMessageToFrame(tabId, 0, {
+            action: 'wait_for_probe_ready',
+            timeoutMs,
+            waitForChangeFromUrl: hop === 0 ? (opts.waitForChangeFromUrl || null) : null,
+            previousCtaSelector: hop === 0 ? (opts.previousCtaSelector || null) : null,
+        }).catch(() => null);
+        if (res?.navigated) {
+            await waitForTabNavigationComplete(tabId, timeoutMs).catch(() => {});
+            continue;
+        }
+        return res;
+    }
+    return null;
+}
+
+async function discoverApplyAcrossFrames(tabId) {
+    const frames = await getAccessibleFrames(tabId);
+    let fallbackTarget = null;
+    for (const f of frames) {
+        const res = await sendMessageToFrame(tabId, f.frameId, { action: 'discover_apply_link' }).catch(() => null);
+        if (!res) continue;
+        if (res.hasFormHere) return { ...res, frameId: f.frameId };
+        if (!fallbackTarget && (res.applyUrl || res.clickableSelector)) {
+            fallbackTarget = { ...res, frameId: f.frameId };
+        }
+    }
+    return fallbackTarget;
+}
 
 async function probeVacancyForm(vacancyId, { profileId = null, maxSteps = 8 } = {}) {
     const vacancy = await db.local_vacancies.get(vacancyId);
     if (!vacancy) throw new Error('Vacancy not found.');
-    const targetUrl = vacancy.apply_url || vacancy.url;
+
+    const existingMap = await getVacancyFormMap(vacancyId);
+    const canReuseApplyUrl =
+        vacancy.apply_url &&
+        isSafeHttpUrl(vacancy.apply_url) &&
+        !TRANSIENT_APPLY_URL_RE.test(vacancy.apply_url) &&
+        existingMap?.status !== 'blocked';
+    const targetUrl = canReuseApplyUrl ? vacancy.apply_url : vacancy.url;
     if (!isSafeHttpUrl(targetUrl)) throw new Error('Vacancy lacks a valid http(s) URL.');
 
     const prof = profileId ? await db.user_profiles.get(profileId) : await ensureDefaultProfile();
@@ -1314,34 +1353,59 @@ async function probeVacancyForm(vacancyId, { profileId = null, maxSteps = 8 } = 
         fileDataB64: PROBE_DUMMY_PDF_B64,
     };
 
+    const [callerTab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
     let tab = null;
+    let activatedForPreflight = false;
     try {
         setBackgroundActivity('running', 'Form Probe', vacancy.full_position_name || 'Inspecting');
         tab = await chrome.tabs.create({ url: targetUrl, active: false });
         await waitForTabNavigationComplete(tab.id, 12000);
+        await waitForProbeSettle(tab.id, 9000);
 
-        let resolvedApplyUrl = tab.url || targetUrl;
-        const discovery = await sendMessageToFrame(tab.id, 0, { action: 'discover_apply_link' }).catch(() => null);
+        let resolvedApplyUrl = (await chrome.tabs.get(tab.id).catch(() => null))?.url || targetUrl;
+        let discovery = await discoverApplyAcrossFrames(tab.id);
         if (discovery && !discovery.hasFormHere) {
             if (discovery.applyUrl && isSafeHttpUrl(discovery.applyUrl) && discovery.applyUrl !== resolvedApplyUrl) {
-                await waitForTabNavigationComplete(tab.id, 12000, () => chrome.tabs.update(tab.id, { url: discovery.applyUrl }));
-                resolvedApplyUrl = (await chrome.tabs.get(tab.id))?.url || discovery.applyUrl;
+                await waitForTabNavigationComplete(tab.id, 12000, () => chrome.tabs.update(tab.id, { url: discovery.applyUrl })).catch(() => {});
+                await waitForProbeSettle(tab.id, 9000);
+                resolvedApplyUrl = (await chrome.tabs.get(tab.id).catch(() => null))?.url || discovery.applyUrl;
             } else if (discovery.clickableSelector) {
-                await sendMessageToFrame(tab.id, 0, {
+                const beforeUrl = resolvedApplyUrl;
+                const clickRes = await sendMessageToFrame(tab.id, discovery.frameId ?? 0, {
                     action: 'click_wizard_next',
                     nextButtonSelector: discovery.clickableSelector,
                     timeoutMs: 8000,
-                }).catch(() => {});
-                await sleep(500);
-                resolvedApplyUrl = (await chrome.tabs.get(tab.id))?.url || resolvedApplyUrl;
-            }
-            if (resolvedApplyUrl && resolvedApplyUrl !== vacancy.url) {
-                const applyHost = new URL(resolvedApplyUrl).hostname.replace(/^www\./, '').toLowerCase();
-                await db.local_vacancies.update(vacancy.id, {
-                    apply_url: resolvedApplyUrl,
-                    apply_host: applyHost,
-                    updated_at: nowIso(),
+                }).catch(() => null);
+                if (clickRes?.navigated) {
+                    await waitForTabNavigationComplete(tab.id, 10000).catch(() => {});
+                }
+                await waitForProbeSettle(tab.id, 9000, {
+                    waitForChangeFromUrl: beforeUrl,
+                    previousCtaSelector: discovery.clickableSelector,
                 });
+                resolvedApplyUrl = (await chrome.tabs.get(tab.id).catch(() => null))?.url || resolvedApplyUrl;
+
+                if (TRANSIENT_APPLY_URL_RE.test(resolvedApplyUrl) && !activatedForPreflight) {
+                    activatedForPreflight = true;
+                    await focusTabAndWindow(tab);
+                    await sleep(300);
+                    discovery = await discoverApplyAcrossFrames(tab.id);
+                    if (discovery && !discovery.hasFormHere && discovery.clickableSelector) {
+                        const retryClick = await sendMessageToFrame(tab.id, discovery.frameId ?? 0, {
+                            action: 'click_wizard_next',
+                            nextButtonSelector: discovery.clickableSelector,
+                            timeoutMs: 8000,
+                        }).catch(() => null);
+                        if (retryClick?.navigated) {
+                            await waitForTabNavigationComplete(tab.id, 10000).catch(() => {});
+                        }
+                        await waitForProbeSettle(tab.id, 9000, {
+                            waitForChangeFromUrl: resolvedApplyUrl,
+                            previousCtaSelector: discovery.clickableSelector,
+                        });
+                        resolvedApplyUrl = (await chrome.tabs.get(tab.id).catch(() => null))?.url || resolvedApplyUrl;
+                    }
+                }
             }
         }
 
@@ -1351,12 +1415,15 @@ async function probeVacancyForm(vacancyId, { profileId = null, maxSteps = 8 } = 
         let finalStatus = 'partial';
 
         for (let step = 1; step <= Math.max(1, Math.min(maxSteps, 12)); step++) {
+            resolvedApplyUrl = (await chrome.tabs.get(tab.id).catch(() => null))?.url || resolvedApplyUrl;
             const frames = await getAccessibleFrames(tab.id);
             const stepFields = [];
             let stepCaptcha = false;
             let stepLogin = false;
             let nextCandidate = null;
             let hasTerminalSubmit = false;
+            let crossOriginIframeCount = 0;
+            let pageTitle = '';
             const sigParts = [];
 
             for (const f of frames) {
@@ -1370,6 +1437,8 @@ async function probeVacancyForm(vacancyId, { profileId = null, maxSteps = 8 } = 
                 if (!res) continue;
 
                 sigParts.push(`${f.frameId}:${res.domSignature}`);
+                if (!pageTitle && res.pageTitle) pageTitle = res.pageTitle;
+                if (res.crossOriginIframeCount) crossOriginIframeCount += res.crossOriginIframeCount;
                 if (res.captchaDetected) stepCaptcha = true;
                 if (res.loginRequired) stepLogin = true;
                 if (res.hasTerminalSubmit) hasTerminalSubmit = true;
@@ -1389,9 +1458,23 @@ async function probeVacancyForm(vacancyId, { profileId = null, maxSteps = 8 } = 
             }
             seenSignatures.add(sig);
 
+            let stepNote = null;
+            if (!stepFields.length) {
+                if (stepLogin) {
+                    stepNote = `Sign-in required (${pageTitle || 'auth wall'}). Log into this job board in Chrome and re-probe.`;
+                } else if (stepCaptcha) {
+                    stepNote = `Verification/Captcha challenge blocked inspection (${pageTitle || 'captcha'}).`;
+                } else if (crossOriginIframeCount > 0) {
+                    stepNote = `Detected ${crossOriginIframeCount} embedded iframe(s) without exposed form fields.`;
+                } else if (TRANSIENT_APPLY_URL_RE.test(resolvedApplyUrl)) {
+                    stepNote = `Preflight route did not advance to a form (${pageTitle || 'preflight-check'}). Re-probe from the posting page while signed in.`;
+                }
+            }
+
             steps.push({
                 stepIndex: step,
-                pageUrl: (await chrome.tabs.get(tab.id).catch(() => null))?.url || resolvedApplyUrl,
+                pageUrl: resolvedApplyUrl,
+                note: stepNote,
                 fields: stepFields,
                 hasNextButton: Boolean(nextCandidate),
                 hasTerminalSubmit,
@@ -1423,12 +1506,33 @@ async function probeVacancyForm(vacancyId, { profileId = null, maxSteps = 8 } = 
                 nextButtonSelector: nextCandidate.selector,
                 timeoutMs: 10000,
             }).catch(() => null);
-            if (!adv?.clicked || adv.blockedSubmit) {
+            if ((!adv?.clicked && !adv?.navigated) || adv?.blockedSubmit) {
                 stoppedReason = adv?.blockedSubmit ? 'reached_submit' : 'next_failed';
                 finalStatus = adv?.blockedSubmit ? 'complete' : 'partial';
                 break;
             }
-            await sleep(450);
+            if (adv?.navigated) {
+                await waitForTabNavigationComplete(tab.id, 10000).catch(() => {});
+            }
+            await waitForProbeSettle(tab.id, 6000, {
+                waitForChangeFromUrl: adv?.previousUrl || resolvedApplyUrl,
+                previousCtaSelector: nextCandidate.selector,
+            });
+        }
+
+        if (
+            finalStatus !== 'blocked' &&
+            resolvedApplyUrl &&
+            isSafeHttpUrl(resolvedApplyUrl) &&
+            !TRANSIENT_APPLY_URL_RE.test(resolvedApplyUrl) &&
+            resolvedApplyUrl !== vacancy.url
+        ) {
+            const applyHost = new URL(resolvedApplyUrl).hostname.replace(/^www\./, '').toLowerCase();
+            await db.local_vacancies.update(vacancy.id, {
+                apply_url: resolvedApplyUrl,
+                apply_host: applyHost,
+                updated_at: nowIso(),
+            });
         }
 
         const savedMap = await saveVacancyFormMap({
@@ -1443,6 +1547,9 @@ async function probeVacancyForm(vacancyId, { profileId = null, maxSteps = 8 } = 
         return savedMap;
     } finally {
         if (tab?.id) chrome.tabs.remove(tab.id).catch(() => {});
+        if (activatedForPreflight && callerTab?.id) {
+            await chrome.tabs.update(callerTab.id, { active: true }).catch(() => {});
+        }
         if (!activeAutomationSession && activeAutoApplyQueues.size === 0) {
             setBackgroundActivity('idle', 'Idle', '');
         }
@@ -1791,6 +1898,19 @@ async function runAutoApplyQueue(jobId) {
                     } catch {}
 
                     const decision = await waitForQueueAction(jobId);
+                    if (decision === 'retry') {
+                        await updateAutoApplyItem(jobId, vacancyId, {
+                            status: 'pending',
+                            current_step: null,
+                            failed_step: null,
+                            attention_reason: null,
+                            error: null,
+                            missing_required: [],
+                            unmapped_fields: [],
+                        });
+                        idx--;
+                        continue;
+                    }
                     if (decision === 'pause' || ctrl.paused) {
                         await db.autoapply_jobs.update(jobId, { status: 'paused', updated_at: nowIso() });
                         break;
@@ -2947,21 +3067,36 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
             const { jobId, vacancyId, mode } = request;
             const job = await db.autoapply_jobs.get(jobId);
             if (!job) throw new Error('AutoApply job not found.');
+            const ctrl = activeAutoApplyQueues.get(jobId);
             if (mode === 'skip') {
-                await updateAutoApplyItem(jobId, vacancyId, {
-                    status: 'skipped',
-                    error: 'Skipped manually from dashboard.',
-                });
+                if (ctrl?.waitingResolve) {
+                    const r = ctrl.waitingResolve;
+                    ctrl.waitingResolve = null;
+                    r('skip');
+                } else {
+                    await updateAutoApplyItem(jobId, vacancyId, {
+                        status: 'skipped',
+                        error: 'Skipped manually from dashboard.',
+                    });
+                }
             } else {
-                await updateAutoApplyItem(jobId, vacancyId, {
-                    status: 'pending',
-                    current_step: null,
-                    failed_step: null,
-                    attention_reason: null,
-                    error: null,
-                });
-                if (request.runImmediately) {
-                    runAutoApplyQueue(jobId).catch(console.error);
+                if (ctrl?.waitingResolve) {
+                    const r = ctrl.waitingResolve;
+                    ctrl.waitingResolve = null;
+                    r('retry');
+                } else {
+                    await updateAutoApplyItem(jobId, vacancyId, {
+                        status: 'pending',
+                        current_step: null,
+                        failed_step: null,
+                        attention_reason: null,
+                        error: null,
+                        missing_required: [],
+                        unmapped_fields: [],
+                    });
+                    if (request.runImmediately) {
+                        runAutoApplyQueue(jobId).catch(console.error);
+                    }
                 }
             }
             sendResponse({ status: 'success', data: await db.autoapply_jobs.get(jobId) });
@@ -2978,7 +3113,12 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
                 const firstPlat = await db.platforms_dict.toCollection().first();
                 platform = firstPlat;
             }
-            const elType = await db.selector_element_types_dict.where('code').equals(elementCode).first();
+            let elType = await db.selector_element_types_dict.where('code').equals(elementCode).first();
+            if (!elType && elementCode === 'form_full_name') {
+                const createdId = newId();
+                await db.selector_element_types_dict.add({ id: createdId, code: 'form_full_name', name: 'Form: full name' });
+                elType = await db.selector_element_types_dict.get(createdId);
+            }
             if (!platform || !elType) throw new Error('Platform or element type not found.');
             await saveSpecificSelector(platform.id, hostname, elType.id, selectorString, 'manual');
             sendResponse({ status: 'success', data: { hostname, elementCode, selectorString } });

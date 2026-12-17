@@ -5,10 +5,50 @@ export function normalizeText(raw) {
     .trim();
 }
 
+export function queryAllDeep(selector, root = document) {
+  const results = [];
+  const seen = new Set();
+  const collect = (scope) => {
+    if (!scope || typeof scope.querySelectorAll !== 'function') return;
+    try {
+      for (const el of scope.querySelectorAll(selector)) {
+        if (!seen.has(el)) {
+          seen.add(el);
+          results.push(el);
+        }
+      }
+    } catch {}
+    try {
+      for (const el of scope.querySelectorAll('*')) {
+        if (el.shadowRoot) collect(el.shadowRoot);
+      }
+    } catch {}
+  };
+  collect(root);
+  return results;
+}
+
 export function isControlVisible(el) {
   if (!el || !el.isConnected) return false;
   const style = window.getComputedStyle(el);
-  if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+  const isFile = el.tagName === 'INPUT' && (el.type || '').toLowerCase() === 'file';
+  if (style.display === 'none' || style.visibility === 'hidden') {
+    if (isFile) {
+      const wrap = el.closest('label, [role="button"], [class*="upload" i], [class*="dropzone" i]') || el.parentElement;
+      if (wrap && wrap !== document.body) {
+        const ws = window.getComputedStyle(wrap);
+        if (ws.display !== 'none' && ws.visibility !== 'hidden' && ws.opacity !== '0') {
+          return wrap.getClientRects().length > 0 || Boolean(wrap.offsetWidth || wrap.offsetHeight);
+        }
+      }
+    }
+    return false;
+  }
+  if (style.opacity === '0') {
+    if (isFile) {
+      return el.getClientRects().length > 0
+        || Boolean(el.offsetWidth || el.offsetHeight || el.parentElement?.getClientRects?.().length);
+    }
     return false;
   }
   return el.getClientRects().length > 0 || Boolean(el.offsetWidth || el.offsetHeight);
@@ -201,28 +241,31 @@ export function matchCustomAnswer(descriptor, customAnswers = []) {
   return sorted.find((a) => normDesc.includes(a.normalized_key) || a.normalized_key.includes(normDesc)) || null;
 }
 
-const TERMINAL_SUBMIT_RE = /\b(?:submit(?:\s+application)?|send\s+application|complete\s+application|finish\s+application|confirm\s+and\s+submit|apply\s+now)\b/i;
-const WIZARD_NEXT_RE = /\b(?:next|continue|save\s*(?:&|and)\s*continue|proceed|step\s*\d+|next\s*step|review\s*(?:&|and)\s*continue)\b/i;
+const TERMINAL_SUBMIT_RE = /\b(?:submit(?:\s+(?:your\s+)?application)?|send\s+application|complete\s+application|finish\s+application|confirm\s+and\s+submit|apply\s+now)\b/i;
+const WIZARD_NEXT_RE = /\b(?:next|continue(?:\s+to\b.*)?|save\s*(?:&|and)\s*continue|proceed|step\s*\d+|next\s*step|review\s*(?:&|and)\s*continue|review\s+(?:your\s+)?application)\b/i;
 
 export function classifyActionButtons(root = document) {
-  const candidates = Array.from(
-    root.querySelectorAll('button, input[type="submit"], input[type="button"], a[role="button"]')
-  );
+  const candidates = queryAllDeep('button, input[type="submit"], input[type="button"], a[role="button"], a[href]', root);
 
   let nextButton = null;
   let terminalSubmitButton = null;
 
   for (const btn of candidates) {
     if (btn.closest('#ao-autofill-banner, #ao-selector-picker-hud')) continue;
+    if (btn.tagName === 'A' && btn.closest('nav, header, footer')) continue;
     if (!isControlVisible(btn) || btn.disabled || btn.getAttribute('aria-disabled') === 'true') continue;
 
     const text = (btn.textContent || btn.value || btn.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
-    const isTerminal = TERMINAL_SUBMIT_RE.test(text) ||
-      (btn.type === 'submit' && /\b(?:submit|apply|send)\b/i.test(text) && !WIZARD_NEXT_RE.test(text));
+    if (!text) continue;
 
-    if (isTerminal) {
-      if (!terminalSubmitButton) terminalSubmitButton = btn;
-      continue;
+    const isPlainLink = btn.tagName === 'A' && btn.getAttribute('role') !== 'button';
+    if (!isPlainLink) {
+      const isTerminal = TERMINAL_SUBMIT_RE.test(text) ||
+        (btn.type === 'submit' && /\b(?:submit|apply|send)\b/i.test(text) && !WIZARD_NEXT_RE.test(text));
+      if (isTerminal) {
+        if (!terminalSubmitButton) terminalSubmitButton = btn;
+        continue;
+      }
     }
 
     if (WIZARD_NEXT_RE.test(text)) {
@@ -235,23 +278,27 @@ export function classifyActionButtons(root = document) {
 
 const ATS_HOSTS_RE = /(?:greenhouse\.io|lever\.co|myworkdayjobs\.com|ashbyhq\.com|smartrecruiters\.com|bamboohr\.com|icims\.com|jobvite\.com|workable\.com|recruitee\.com|teamtailor\.com)/i;
 const APPLY_CTA_RE = /\b(?:apply\s+now|apply\s+on\s+company|apply\s+for\s+this\s+job|easy\s+apply|start\s+application|apply)\b/i;
+const PREFLIGHT_CONTINUE_RE = /^\s*(?:continue(?:\s+to\b.*)?|start\s+application)\s*$/i;
 
 export function discoverApplyTarget(root = document, deriveSelectorFn = null) {
-  const visibleInputs = Array.from(
-    root.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="search"]), textarea, select, input[type="file"]')
-  ).filter((el) => !el.closest('#ao-autofill-banner') && isControlVisible(el));
+  const visibleInputs = queryAllDeep(
+    'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="search"]):not([type="password"]), textarea, select, input[type="file"], [role="combobox"]',
+    root
+  ).filter((el) => !el.closest('nav, header, footer, #ao-autofill-banner') && isControlVisible(el));
 
-  const hasEmailOrUpload = visibleInputs.some(
+  const hasFormSignal = visibleInputs.some(
     (el) => (el.type || '').toLowerCase() === 'email' ||
       (el.type || '').toLowerCase() === 'file' ||
-      /email|first.?name|resume|cv/i.test(`${el.name} ${el.id} ${el.placeholder} ${el.getAttribute('aria-label') || ''}`)
+      /email|first.?name|last.?name|full.?name|phone|resume|cv|cover.?letter/i.test(
+        `${el.name || ''} ${el.id || ''} ${el.placeholder || ''} ${el.getAttribute('aria-label') || ''}`
+      )
   );
 
-  if (visibleInputs.length >= 2 && hasEmailOrUpload) {
+  if (visibleInputs.length >= 1 && hasFormSignal) {
     return { hasFormHere: true, applyUrl: null, clickableSelector: null };
   }
 
-  const links = Array.from(root.querySelectorAll('a[href]')).filter(
+  const links = queryAllDeep('a[href]', root).filter(
     (a) => !a.closest('nav, header, footer, #ao-autofill-banner') && isControlVisible(a)
   );
 
@@ -271,14 +318,21 @@ export function discoverApplyTarget(root = document, deriveSelectorFn = null) {
     }
   }
 
-  const buttons = Array.from(root.querySelectorAll('button, input[type="button"], input[type="submit"]')).filter(
+  const buttons = queryAllDeep('button, input[type="button"], input[type="submit"], a[role="button"], a[href]', root).filter(
     (b) => !b.closest('nav, header, footer, #ao-autofill-banner') && isControlVisible(b) && !b.disabled
   );
   for (const b of buttons) {
     const text = (b.textContent || b.value || b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
-    if (APPLY_CTA_RE.test(text)) {
+    if (APPLY_CTA_RE.test(text) || PREFLIGHT_CONTINUE_RE.test(text)) {
       const sel = typeof deriveSelectorFn === 'function' ? deriveSelectorFn(b) : '';
-      return { hasFormHere: false, applyUrl: null, clickableSelector: sel || null };
+      if (sel) {
+        return { hasFormHere: false, applyUrl: null, clickableSelector: sel };
+      }
+      const href = b.tagName === 'A' ? (b.href || '') : '';
+      if (/^https?:\/\//i.test(href) && href !== window.location.href) {
+        return { hasFormHere: false, applyUrl: href, clickableSelector: null };
+      }
+      return { hasFormHere: false, applyUrl: null, clickableSelector: null };
     }
   }
 

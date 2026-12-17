@@ -47,7 +47,10 @@
                     </div>
                 </div>
 
-                <div v-if="!step.fields?.length" class="status-msg">No visible form controls detected on this step.</div>
+                <div v-if="!step.fields?.length" class="status-msg">
+                    {{ step.note || 'No visible form controls detected on this step.' }}
+                    <span v-if="step.pageUrl"> ({{ step.pageUrl }})</span>
+                </div>
 
                 <div v-else class="aa-items-list">
                     <div v-for="(fld, fIdx) in step.fields" :key="`${step.stepIndex}-${fIdx}`" class="aa-unknown-field-row">
