@@ -107,26 +107,29 @@ Multi-stage `Dockerfile` layer separation and secret-aware `exec` entrypoint (PI
 
 #### Diagrams
 
-Network segmentation and container communication flow:
+Network segmentation and container service-interaction flow (`autooffer-server` bridges `app-public`, `db-internal`, and `monitoring-internal`):
 
                         +-----------------------------+
                         |      app-public (bridge)    |
                         |  :8080 -> app               |
                         |  :3000 -> grafana           |
-                        +--------------+--------------+
-                                       |
-               +-----------------------+-----------------------+
-               |                                               |
-    +----------v-----------+                       +-----------v-----------+
-    | db-internal          |                       | monitoring-internal   |
-    | (internal: true)     |                       | (internal: true)      |
-    | - autooffer-postgres |                       | - autooffer-prometheus|
-    | - autooffer-clickhouse                       | - autooffer-alertmgr  |
-    | - autooffer-redis    |                       | - autooffer-loki      |
-    | - autooffer-server   |                       | - autooffer-promtail  |
-    +----------------------+                       | - autooffer-grafana   |
-                                                   | - autooffer-server    |
-                                                   +-----------------------+
+                        +------+---------------+------+
+                               |               |
+                               v               v
+    +----------------------------------+   +-----------------------------------------+
+    |        autooffer-server          |   |           monitoring-internal           |
+    |  Alpine jlink JRE 26 (289 MB)    |   |             (internal: true)            |
+    |  Connected to all 3 networks     |   |                                         |
+    +---+--------------+-----------+---+   |  prometheus --(scrapes /actuator)--> app|
+        |              |           |       |  prometheus --(alerts.yml)--> alertmgr  |
+        | SQL/JDBC     | HTTP/8123 | RESP  |  promtail   --(docker.sock)-> loki      |
+        v              v           v       |  grafana    --(queries)-----> prom+loki |
+    +----------------------------------+   +-----------------------------------------+
+    |    db-internal (internal: true)  |
+    |  - autooffer-postgres (pgvector) |
+    |  - autooffer-clickhouse (24.8)   |
+    |  - autooffer-redis (7.4)         |
+    +----------------------------------+
 
 Full build pipeline, caching flow, and measured metrics are documented in `src/server/AutoOffer/README.md` (Sections 3 & 7).
 

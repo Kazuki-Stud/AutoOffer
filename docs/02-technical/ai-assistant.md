@@ -62,7 +62,7 @@ I implemented a **Task-Oriented AI Orchestration Architecture** (rather than a g
     ├── rag/                                   # MarkdownKbIngestionService, RagSearchService
     ├── security/                              # AiInputGuardrail, AiRateLimiter
     ├── service/AiOrchestratorService.java     # Core pipeline coordinator
-    └── tools/AiToolRegistry.java              # 4 PG/ClickHouse/RAG domain tools
+    └── tools/AiToolRegistry.java              # 5 PG/ClickHouse/RAG domain tools
 
     src/client/pwa/src/
     ├── pages/AiHistoryPage.vue                # Dedicated /ai-history audit & feedback view
