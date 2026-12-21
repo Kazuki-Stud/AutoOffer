@@ -129,6 +129,7 @@ describe('Phase 5: CV Diff, AI History Page, Server-Optional Toggle & Client-Onl
         await router.isReady();
 
         const applyWrap = mount(ReviewApplyPage, { global: { plugins: [router] } });
+        await applyWrap.find('button[data-step="3"]').trigger('click');
         expect(applyWrap.text()).toContain('Client-Side Vision Assistant');
 
         await store.updateSetting('use_backend_ai', true);

@@ -246,7 +246,8 @@ for (const vp of MODAL_VIEWPORTS) {
         );
         expect(applyOverflow, `ReviewApplyPage caused horizontal overflow on ${vp.name}`).toBe(false);
 
-        // 3. AiConsentModal triggered from Run Matcher, layout check, and Cancel
+        // 3. Step 2 (Match & Tailor) & AiConsentModal triggered from Run Matcher
+        await page.locator('button[data-step="2"]').click();
         await page.getByRole('button', { name: 'Run Matcher' }).click();
         const consentCard = page.locator('.ao-modal-card').filter({ hasText: 'GDPR AI Data Processing Consent' });
         const consentCancelBtn = consentCard.getByRole('button', { name: 'Cancel' });

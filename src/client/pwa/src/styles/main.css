@@ -3317,6 +3317,227 @@ line-height: 1.4;
     gap: 12px;
 }
 
+.apply-header-card {
+    padding: 16px 20px;
+}
+
+.apply-header-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.apply-workspace-title {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.apply-vacancy-compact {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-color);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.apply-vacancy-meta-line {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.apply-vacancy-meta-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.apply-stepper {
+    padding: 14px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.apply-progress-track {
+    width: 100%;
+    height: 6px;
+    border-radius: 9999px;
+    background: var(--input-bg);
+    border: 1px solid var(--border-color);
+    overflow: hidden;
+}
+
+.apply-progress-fill {
+    height: 100%;
+    border-radius: 9999px;
+    background: var(--btn-primary);
+    transition: width 0.25s ease;
+}
+
+.apply-steps-list {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.apply-step-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 10px;
+    min-width: 0;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background: var(--input-bg);
+    color: var(--text-secondary);
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.apply-step-btn:hover {
+    border-color: var(--color-primary);
+    color: var(--text-primary);
+}
+
+.apply-step-btn.active {
+    background: var(--btn-primary);
+    border-color: var(--btn-primary);
+    color: #ffffff;
+}
+
+.apply-step-btn.done {
+    border-color: var(--pill-complete-border);
+    color: var(--pill-complete-text);
+}
+
+.apply-step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.14);
+    font-size: 0.74rem;
+    font-weight: 700;
+    flex-shrink: 0;
+}
+
+.apply-step-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.apply-step-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border-color);
+}
+
+.apply-tailor-bar {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.apply-tailor-bar .form-field {
+    flex: 1 1 220px;
+}
+
+.apply-dropdown {
+    background: var(--input-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.apply-dropdown-summary {
+    list-style: none;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 14px;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    cursor: pointer;
+    user-select: none;
+}
+
+.apply-dropdown-summary::-webkit-details-marker {
+    display: none;
+}
+
+.apply-dropdown-summary::before {
+    content: '▸';
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    margin-right: 6px;
+    transition: transform 0.15s ease;
+}
+
+.apply-dropdown[open] > .apply-dropdown-summary::before {
+    content: '▾';
+}
+
+.apply-dropdown[open] > .apply-dropdown-summary {
+    border-bottom: 1px solid var(--border-color);
+}
+
+.apply-dropdown-body {
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+@media (pointer: coarse), (max-width: 768px), (max-height: 500px) and (orientation: landscape) {
+    .apply-step-btn,
+    .apply-dropdown-summary {
+        min-height: 44px;
+    }
+}
+
+@media (max-width: 680px) {
+    .apply-steps-list {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 340px) {
+    .apply-step-btn {
+        padding: 6px;
+        gap: 4px;
+        font-size: 0.72rem;
+    }
+    .apply-step-num {
+        width: 18px;
+        height: 18px;
+        font-size: 0.68rem;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
         animation-duration: 0.01ms !important;

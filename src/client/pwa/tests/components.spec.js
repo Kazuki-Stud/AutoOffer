@@ -310,6 +310,8 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
             expect(store.profileResumes).toHaveLength(1);
         });
 
+        await wrapper.find('button[data-step="2"]').trigger('click');
+
         const analyzerBtn = wrapper.findAll('button').find((b) => b.text().includes('Run Analyzer'));
         await analyzerBtn.trigger('click');
         expect(wrapper.text()).toContain('Local Cosine Score');
@@ -320,6 +322,8 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         await vi.waitFor(() => {
             expect(wrapper.text()).toContain('Overlap');
         });
+
+        await wrapper.find('button[data-step="3"]').trigger('click');
 
         const coverFile = new File(['Dear Hiring Team, I bring strong TypeScript and Vue skills.'], 'cover.txt', {
             type: 'text/plain',
@@ -336,6 +340,8 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
             expect(apps).toHaveLength(1);
             expect(apps[0].status).toBe('Draft');
         });
+
+        await wrapper.find('button[data-step="4"]').trigger('click');
 
         const submitBtn = wrapper.findAll('button').find((b) => b.text().includes('Confirm and Submit'));
         await submitBtn.trigger('click');

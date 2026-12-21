@@ -1,15 +1,12 @@
 <template>
     <div class="pwa-view">
-        <div class="pwa-card">
-            <div class="card-header-bar">
+        <div class="pwa-card apply-header-card">
+            <div class="apply-header-bar">
                 <div class="apply-header-left">
-                    <router-link to="/vacancies" class="secondary-btn ao-nav-link">
-                        ← Back to Vacancies
+                    <router-link to="/vacancies" class="secondary-btn btn-xs ao-nav-link">
+                        ← Back
                     </router-link>
-                    <div>
-                        <h2>Review &amp; Apply Workspace</h2>
-                        <span class="status-msg">{{ store.sourceTagLabel }}</span>
-                    </div>
+                    <h2 class="apply-workspace-title">Review &amp; Apply Workspace</h2>
                 </div>
                 <div class="apply-vacancy-picker">
                     <select
@@ -20,50 +17,44 @@
                     >
                         <option v-if="!store.vacancies.length" value="">No stored vacancies</option>
                         <option v-for="v in store.vacancies" :key="v.id" :value="v.id">
-                            {{ v.full_position_name || 'Untitled Position' }} · {{ store.resolveCompanyLabel(v) || store.resolveSourceLabel(v) }}
+                            {{ v.full_position_name || 'Untitled Position' }}
                         </option>
                     </select>
                 </div>
             </div>
 
-            <div v-if="store.loading && !activeVacancy" class="ao-skeleton"></div>
+            <div v-if="store.loading && !activeVacancy" class="ao-skeleton ao-section-spaced"></div>
 
-            <div v-else-if="!activeVacancy" class="empty-state">
+            <div v-else-if="!activeVacancy" class="empty-state ao-section-spaced">
                 <h3>No Vacancy Selected</h3>
                 <p>Select a stored vacancy or capture job postings from the browser extension first.</p>
                 <router-link to="/vacancies" class="primary-btn ao-nav-link">Browse Vacancies</router-link>
             </div>
 
-            <div v-else class="apply-vacancy-summary">
-                <div class="apply-vacancy-title-row">
-                    <div>
-                        <h3 class="apply-vacancy-name">{{ activeVacancy.full_position_name || 'Untitled Position' }}</h3>
-                        <div class="vacancy-company-source-row">
-                            <span class="vacancy-company">{{ companyLabel || 'Company not specified' }}</span>
-                            <span class="vacancy-source-badge">{{ sourceLabel }}</span>
-                            <span v-if="activeVacancy.posted_at" class="vacancy-date">
-                                Posted {{ formatDate(activeVacancy.posted_at) }}
-                            </span>
-                            <span v-if="activeVacancy.address" class="vacancy-date">
-                                · {{ activeVacancy.address }}
-                            </span>
-                        </div>
-                    </div>
-                    <div class="apply-vacancy-actions">
+            <div v-else class="apply-vacancy-compact">
+                <div class="apply-vacancy-meta-line">
+                    <div class="apply-vacancy-meta-info">
+                        <span class="vacancy-company">{{ companyLabel || 'Company not specified' }}</span>
+                        <span class="vacancy-source-badge">{{ sourceLabel }}</span>
+                        <span v-if="activeVacancy.posted_at" class="vacancy-date">
+                            {{ formatDate(activeVacancy.posted_at) }}
+                        </span>
                         <span class="ao-pill" :data-status="existingApp && existingApp.status !== 'Draft' ? 'complete' : 'basic'">
                             {{ existingApp ? existingApp.status : 'Not Applied' }}
                         </span>
+                    </div>
+                    <div class="apply-vacancy-actions">
                         <a
                             v-if="safeUrl"
-                            class="secondary-btn ao-nav-link"
+                            class="secondary-btn btn-xs ao-nav-link"
                             :href="safeUrl"
                             target="_blank"
                             rel="noopener noreferrer"
                         >
                             Open Original
                         </a>
-                        <button type="button" class="secondary-btn" @click="showDescription = !showDescription">
-                            {{ showDescription ? 'Hide Description' : 'View Description' }}
+                        <button type="button" class="secondary-btn btn-xs" @click="showDescription = !showDescription">
+                            {{ showDescription ? 'Hide Description' : 'Description' }}
                         </button>
                     </div>
                 </div>
@@ -75,12 +66,33 @@
         </div>
 
         <template v-if="activeVacancy">
-            <!-- Section 1: Resume Selection & Upload -->
-            <div class="pwa-card">
+            <nav class="pwa-card apply-stepper" aria-label="Application steps">
+                <div class="apply-progress-track" role="progressbar" :aria-valuenow="progressPercent" aria-valuemin="0" aria-valuemax="100">
+                    <div class="apply-progress-fill" :style="{ width: `${progressPercent}%` }"></div>
+                </div>
+                <div class="apply-steps-list">
+                    <button
+                        v-for="step in APPLY_STEPS"
+                        :key="step.id"
+                        type="button"
+                        :data-step="step.id"
+                        class="apply-step-btn"
+                        :class="{ active: currentStep === step.id, done: isStepDone(step.id) && currentStep !== step.id }"
+                        :aria-current="currentStep === step.id ? 'step' : undefined"
+                        @click="goToStep(step.id)"
+                    >
+                        <span class="apply-step-num">{{ isStepDone(step.id) && currentStep !== step.id ? '✓' : step.id }}</span>
+                        <span class="apply-step-label">{{ step.label }}</span>
+                    </button>
+                </div>
+            </nav>
+
+            <!-- Step 1: Resume Selection & Upload -->
+            <div v-if="currentStep === 1" class="pwa-card">
                 <div class="card-header-bar">
                     <div>
-                        <h2>1. Resume Variant &amp; Upload</h2>
-                        <span class="status-msg">Choose an existing resume or upload a new file for this application</span>
+                        <h2>1. Resume Variant</h2>
+                        <span class="status-msg">Choose an existing resume or upload a new file</span>
                     </div>
                     <div class="apply-resume-toolbar-actions">
                         <button type="button" class="secondary-btn" @click="triggerResumeUpload">
@@ -97,36 +109,21 @@
                     </div>
                 </div>
 
-                <div class="profile-grid">
-                    <div class="form-field">
-                        <label for="apply-profile-select">Candidate Profile</label>
-                        <select
-                            id="apply-profile-select"
-                            v-model="selectedProfileId"
-                            class="form-select"
-                            @change="onProfileSwitch"
-                        >
-                            <option v-for="p in store.profiles" :key="p.profile_id" :value="p.profile_id">
-                                {{ p.profile_name || `${p.first_name} ${p.last_name}`.trim() || 'Default Profile' }}
-                            </option>
-                        </select>
-                    </div>
-                    <div class="form-field">
-                        <label for="apply-resume-select">Selected Resume Variant</label>
-                        <select
-                            id="apply-resume-select"
-                            v-model="selectedResumeId"
-                            class="form-select"
-                            @change="onResumeChanged"
-                        >
-                            <option v-if="!store.profileResumes.length" value="">
-                                No resume variants — upload one above
-                            </option>
-                            <option v-for="r in store.profileResumes" :key="r.id" :value="r.id">
-                                {{ r.title }}{{ r.file_name ? ` (${r.file_name})` : '' }}
-                            </option>
-                        </select>
-                    </div>
+                <div class="form-field">
+                    <label for="apply-resume-select">Selected Resume Variant</label>
+                    <select
+                        id="apply-resume-select"
+                        v-model="selectedResumeId"
+                        class="form-select"
+                        @change="onResumeChanged"
+                    >
+                        <option v-if="!store.profileResumes.length" value="">
+                            No resume variants — upload one above
+                        </option>
+                        <option v-for="r in store.profileResumes" :key="r.id" :value="r.id">
+                            {{ r.title }}{{ r.file_name ? ` (${r.file_name})` : '' }}
+                        </option>
+                    </select>
                 </div>
 
                 <div v-if="activeResume" class="apply-selected-resume-box ao-section-spaced">
@@ -136,10 +133,32 @@
                         </span>
                         <span class="status-msg">Updated {{ formatDate(activeResume.updated_at) }}</span>
                     </div>
-                    <div v-if="activeResume.skills?.length" class="skill-chips-row">
-                        <span v-for="sk in activeResume.skills" :key="sk" class="skill-chip-sm">{{ sk }}</span>
-                    </div>
                 </div>
+
+                <details class="apply-dropdown ao-section-spaced">
+                    <summary class="apply-dropdown-summary">
+                        <span>Profile Switcher &amp; Resume Skills</span>
+                        <span class="status-msg">{{ activeProfileObj.profile_name || 'Default' }} · {{ activeResume?.skills?.length || 0 }} skills</span>
+                    </summary>
+                    <div class="apply-dropdown-body">
+                        <div class="form-field">
+                            <label for="apply-profile-select">Candidate Profile</label>
+                            <select
+                                id="apply-profile-select"
+                                v-model="selectedProfileId"
+                                class="form-select"
+                                @change="onProfileSwitch"
+                            >
+                                <option v-for="p in store.profiles" :key="p.profile_id" :value="p.profile_id">
+                                    {{ p.profile_name || `${p.first_name} ${p.last_name}`.trim() || 'Default Profile' }}
+                                </option>
+                            </select>
+                        </div>
+                        <div v-if="activeResume?.skills?.length" class="skill-chips-row">
+                            <span v-for="sk in activeResume.skills" :key="sk" class="skill-chip-sm">{{ sk }}</span>
+                        </div>
+                    </div>
+                </details>
 
                 <div v-if="resumeUploadForm.visible" class="upload-panel ao-section-spaced">
                     <div class="ai-match-header">
@@ -195,81 +214,22 @@
                         </button>
                     </div>
                 </div>
+
+                <div class="apply-step-footer">
+                    <span></span>
+                    <button type="button" class="primary-btn" @click="goToStep(2)">
+                        Next: Match &amp; Tailor →
+                    </button>
+                </div>
             </div>
 
-            <!-- Section 2 & 3: Local Analyzer + AI Matcher -->
-            <div class="apply-workspace-grid">
+            <!-- Step 2: Match & CV Tailoring -->
+            <div v-else-if="currentStep === 2" class="pwa-view">
                 <div class="pwa-card">
                     <div class="card-header-bar">
                         <div>
-                            <h2>2. Vacancy &amp; Resume Analyzer</h2>
-                            <span class="status-msg">Offline deterministic skill &amp; readiness check</span>
-                        </div>
-                        <button type="button" class="primary-btn" @click="runAnalyzer">
-                            Run Analyzer
-                        </button>
-                    </div>
-
-                    <div v-if="!analysisResult" class="status-msg">
-                        Click <strong>Run Analyzer</strong> to extract vacancy requirements, compute local keyword overlap, and check application readiness.
-                    </div>
-
-                    <div v-else class="apply-analysis-body">
-                        <div class="analyzer-metrics-row">
-                            <div class="metric-box">
-                                <span class="metric-label">Local Cosine Score</span>
-                                <span class="metric-value">{{ analysisResult.cosineScore }}%</span>
-                            </div>
-                            <div class="metric-box">
-                                <span class="metric-label">Skill Coverage</span>
-                                <span class="metric-value">{{ analysisResult.skillCoverage }}%</span>
-                            </div>
-                            <div class="metric-box">
-                                <span class="metric-label">Vacancy / Resume Words</span>
-                                <span class="metric-value">{{ analysisResult.vacancyWordCount }} / {{ analysisResult.resumeWordCount }}</span>
-                            </div>
-                        </div>
-
-                        <div v-if="analysisResult.seniorityCues.length || analysisResult.workFormatCues.length || analysisResult.experienceHints.length" class="analyzer-cues-row">
-                            <span v-for="c in analysisResult.seniorityCues" :key="`s-${c}`" class="vacancy-source-badge">Level: {{ c }}</span>
-                            <span v-for="c in analysisResult.workFormatCues" :key="`w-${c}`" class="vacancy-source-badge">Format: {{ c }}</span>
-                            <span v-for="c in analysisResult.experienceHints" :key="`e-${c}`" class="vacancy-source-badge">Exp: {{ c }}</span>
-                        </div>
-
-                        <div class="ai-skills-columns">
-                            <div>
-                                <div class="ai-sub-label">Covered Vacancy Skills ({{ analysisResult.coveredSkills.length }})</div>
-                                <div class="skill-chips-row">
-                                    <span v-for="s in analysisResult.coveredSkills" :key="s" class="skill-chip matched">{{ s }}</span>
-                                    <span v-if="!analysisResult.coveredSkills.length" class="status-msg">—</span>
-                                </div>
-                            </div>
-                            <div>
-                                <div class="ai-sub-label">Missing Vacancy Skills ({{ analysisResult.missingSkills.length }})</div>
-                                <div class="skill-chips-row">
-                                    <span v-for="s in analysisResult.missingSkills" :key="s" class="skill-chip missing">{{ s }}</span>
-                                    <span v-if="!analysisResult.missingSkills.length" class="status-msg">None detected</span>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div>
-                            <div class="ai-sub-label">Application Readiness</div>
-                            <ul class="readiness-list">
-                                <li v-for="item in analysisResult.readiness" :key="item.label" :class="{ ok: item.ok }">
-                                    <span>{{ item.ok ? '✓' : '○' }}</span>
-                                    <span>{{ item.label }}</span>
-                                </li>
-                            </ul>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="pwa-card">
-                    <div class="card-header-bar">
-                        <div>
-                            <h2>3. AI Compatibility Matcher</h2>
-                            <span class="status-msg">Execution: {{ activeAiLabel }}</span>
+                            <h2>2. Compatibility Match &amp; CV Tailoring</h2>
+                            <span class="status-msg">{{ activeAiLabel }}</span>
                         </div>
                         <div class="ai-letter-actions">
                             <span v-if="aiStageLabel" class="ai-stage-pill">{{ aiStageLabel }}</span>
@@ -280,15 +240,6 @@
                     </div>
 
                     <div class="ai-match-panel">
-                        <div class="form-field">
-                            <label for="match-additional-prompt">Additional Prompt Instructions (optional)</label>
-                            <input
-                                id="match-additional-prompt"
-                                v-model="matchAdditionalPrompt"
-                                type="text"
-                                placeholder="e.g. Weight PostgreSQL and Docker higher than frontend tools"
-                            />
-                        </div>
                         <div class="ai-match-header">
                             <div class="ai-score-summary">
                                 <span class="metric-label">Compatibility Score</span>
@@ -316,110 +267,186 @@
                         </div>
                         <div v-if="matcherStatus" class="status-msg">{{ matcherStatus }}</div>
                     </div>
-                </div>
-            </div>
 
-            <!-- Section 3b: CV / Resume Tailoring with Exact Diff & Drift Distance -->
-            <div class="pwa-card">
-                <div class="card-header-bar">
-                    <div>
-                        <h2>4. CV / Resume Tailoring &amp; Fidelity Diff</h2>
-                        <span class="status-msg">Templates + user instructions · shows exact diff and distance from original resume</span>
-                    </div>
-                    <div class="ai-letter-actions">
-                        <button
-                            v-if="cvSessionId"
-                            type="button"
-                            class="secondary-btn btn-xs"
-                            @click="resetCvSession"
-                        >
-                            New Draft Session
-                        </button>
+                    <div class="apply-tailor-bar ao-section-spaced">
+                        <div class="form-field">
+                            <label for="cv-strategy-select">CV Tailoring Strategy</label>
+                            <select id="cv-strategy-select" v-model="cvStrategy" class="form-select">
+                                <option value="add_same_skill_bullets">Add Bullets Using Existing Skills</option>
+                                <option value="bridge_missing_skills">Highlight Transferable / Adjacent Skills</option>
+                                <option value="summary_and_keywords">Summary &amp; Keyword Alignment</option>
+                                <option value="conservative">Conservative (Minimal Edits)</option>
+                                <option value="assertive">Assertive (Stronger Impact Verbs)</option>
+                            </select>
+                        </div>
                         <button type="button" class="primary-btn" :disabled="tailoringCv" @click="runCvTailoring">
                             {{ tailoringCv ? 'Tailoring...' : 'Tailor Resume' }}
                         </button>
                     </div>
-                </div>
 
-                <div class="profile-grid">
-                    <div class="form-field">
-                        <label for="cv-strategy-select">Enhancement Strategy</label>
-                        <select id="cv-strategy-select" v-model="cvStrategy" class="form-select">
-                            <option value="add_same_skill_bullets">Add Bullets Using Existing Skills</option>
-                            <option value="bridge_missing_skills">Highlight Transferable / Adjacent Skills</option>
-                            <option value="summary_and_keywords">Summary &amp; Keyword Alignment</option>
-                            <option value="conservative">Conservative (Minimal Edits)</option>
-                            <option value="assertive">Assertive (Stronger Impact Verbs)</option>
-                        </select>
-                    </div>
-                    <div class="form-field">
-                        <label for="cv-additional-prompt">Additional Prompting Instructions</label>
-                        <input
-                            id="cv-additional-prompt"
-                            v-model="cvAdditionalPrompt"
-                            type="text"
-                            placeholder="e.g. Add 2 bullets emphasizing PostgreSQL query optimization"
-                        />
-                    </div>
-                </div>
-
-                <div v-if="tailoredCvResult" class="ai-match-panel ao-section-spaced">
-                    <div class="ai-match-header">
-                        <div class="ai-score-summary">
-                            <span class="ao-pill" :data-status="tailoredCvMetrics.similarityPct >= 65 ? 'complete' : 'basic'">
-                                {{ tailoredCvMetrics.similarityPct }}% Similar · {{ tailoredCvMetrics.driftPct }}% Drift from Original
-                            </span>
-                            <span class="status-msg">
-                                +{{ tailoredCvMetrics.addedLines }} / -{{ tailoredCvMetrics.removedLines }} lines · {{ tailoredCvResult.model }}
-                            </span>
-                        </div>
-                        <div class="ai-letter-actions">
-                            <select v-model="selectedResumeTemplate" class="form-select ao-select-compact" aria-label="Resume rebuild template">
-                                <option v-for="tpl in RESUME_TEMPLATES" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
-                            </select>
-                            <button type="button" class="secondary-btn btn-xs" @click="exportTailoredResume('pdf')">Rebuild PDF</button>
-                            <button type="button" class="secondary-btn btn-xs" @click="exportTailoredResume('doc')">Rebuild .doc</button>
-                            <button type="button" class="secondary-btn btn-xs" @click="exportTailoredResume('md')">Rebuild .md</button>
+                    <div v-if="tailoredCvResult" class="ai-match-panel ao-section-spaced">
+                        <div class="ai-match-header">
+                            <div class="ai-score-summary">
+                                <span class="ao-pill" :data-status="tailoredCvMetrics.similarityPct >= 65 ? 'complete' : 'basic'">
+                                    {{ tailoredCvMetrics.similarityPct }}% Similar · {{ tailoredCvMetrics.driftPct }}% Drift
+                                </span>
+                                <span class="status-msg">
+                                    +{{ tailoredCvMetrics.addedLines }} / -{{ tailoredCvMetrics.removedLines }} lines · {{ tailoredCvResult.model }}
+                                </span>
+                            </div>
                             <button type="button" class="primary-btn btn-xs" @click="saveTailoredResumeAsVariant">
                                 Save as New Variant
                             </button>
                         </div>
-                    </div>
 
-                    <div v-if="tailoredCvResult.change_rationale?.length" class="status-msg">
-                        <strong>Changes:</strong> {{ tailoredCvResult.change_rationale.join(' · ') }}
-                    </div>
-
-                    <div class="diff-viewer" aria-label="Exact diff against original resume">
-                        <div
-                            v-for="(line, idx) in tailoredCvMetrics.diff"
-                            :key="idx"
-                            class="diff-line"
-                            :class="`diff-line--${line.type}`"
-                        >
-                            <span class="diff-sign">{{ line.type === 'added' ? '+' : line.type === 'removed' ? '-' : ' ' }}</span>
-                            <span>{{ line.text || ' ' }}</span>
+                        <div v-if="tailoredCvResult.change_rationale?.length" class="status-msg">
+                            <strong>Changes:</strong> {{ tailoredCvResult.change_rationale.join(' · ') }}
                         </div>
+
+                        <div class="diff-viewer" aria-label="Exact diff against original resume">
+                            <div
+                                v-for="(line, idx) in tailoredCvMetrics.diff"
+                                :key="idx"
+                                class="diff-line"
+                                :class="`diff-line--${line.type}`"
+                            >
+                                <span class="diff-sign">{{ line.type === 'added' ? '+' : line.type === 'removed' ? '-' : ' ' }}</span>
+                                <span>{{ line.text || ' ' }}</span>
+                            </div>
+                        </div>
+
+                        <details class="apply-dropdown">
+                            <summary class="apply-dropdown-summary">
+                                <span>Export &amp; Rebuild Tailored Resume</span>
+                                <span class="status-msg">PDF / .doc / .md</span>
+                            </summary>
+                            <div class="apply-dropdown-body">
+                                <div class="ai-letter-actions">
+                                    <select v-model="selectedResumeTemplate" class="form-select ao-select-compact" aria-label="Resume rebuild template">
+                                        <option v-for="tpl in RESUME_TEMPLATES" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
+                                    </select>
+                                    <button type="button" class="secondary-btn btn-xs" @click="exportTailoredResume('pdf')">Rebuild PDF</button>
+                                    <button type="button" class="secondary-btn btn-xs" @click="exportTailoredResume('doc')">Rebuild .doc</button>
+                                    <button type="button" class="secondary-btn btn-xs" @click="exportTailoredResume('md')">Rebuild .md</button>
+                                </div>
+                            </div>
+                        </details>
+                    </div>
+
+                    <details class="apply-dropdown ao-section-spaced">
+                        <summary class="apply-dropdown-summary">
+                            <span>Optional AI Prompts &amp; Session</span>
+                            <span class="status-msg">{{ matchAdditionalPrompt || cvAdditionalPrompt ? 'Custom instructions active' : 'Default' }}</span>
+                        </summary>
+                        <div class="apply-dropdown-body">
+                            <div class="profile-grid">
+                                <div class="form-field">
+                                    <label for="match-additional-prompt">Matcher Prompt Instructions</label>
+                                    <input
+                                        id="match-additional-prompt"
+                                        v-model="matchAdditionalPrompt"
+                                        type="text"
+                                        placeholder="e.g. Weight PostgreSQL and Docker higher"
+                                    />
+                                </div>
+                                <div class="form-field">
+                                    <label for="cv-additional-prompt">CV Tailoring Instructions</label>
+                                    <input
+                                        id="cv-additional-prompt"
+                                        v-model="cvAdditionalPrompt"
+                                        type="text"
+                                        placeholder="e.g. Emphasize PostgreSQL query optimization"
+                                    />
+                                </div>
+                            </div>
+                            <div v-if="cvSessionId" class="ai-letter-actions">
+                                <button type="button" class="secondary-btn btn-xs" @click="resetCvSession">
+                                    New Draft Session
+                                </button>
+                            </div>
+                        </div>
+                    </details>
+
+                    <details class="apply-dropdown ao-section-spaced">
+                        <summary class="apply-dropdown-summary">
+                            <span>Offline Deterministic Analyzer &amp; Readiness</span>
+                            <span class="status-msg">{{ analysisResult ? `${analysisResult.cosineScore}% cosine · ${analysisResult.skillCoverage}% skills` : 'Click to inspect' }}</span>
+                        </summary>
+                        <div class="apply-dropdown-body">
+                            <div class="ai-match-header">
+                                <span class="status-msg">Offline keyword overlap &amp; readiness check</span>
+                                <button type="button" class="secondary-btn btn-xs" @click="runAnalyzer">
+                                    Run Analyzer
+                                </button>
+                            </div>
+                            <div v-if="analysisResult" class="apply-analysis-body">
+                                <div class="analyzer-metrics-row">
+                                    <div class="metric-box">
+                                        <span class="metric-label">Local Cosine Score</span>
+                                        <span class="metric-value">{{ analysisResult.cosineScore }}%</span>
+                                    </div>
+                                    <div class="metric-box">
+                                        <span class="metric-label">Skill Coverage</span>
+                                        <span class="metric-value">{{ analysisResult.skillCoverage }}%</span>
+                                    </div>
+                                    <div class="metric-box">
+                                        <span class="metric-label">Vacancy / Resume Words</span>
+                                        <span class="metric-value">{{ analysisResult.vacancyWordCount }} / {{ analysisResult.resumeWordCount }}</span>
+                                    </div>
+                                </div>
+
+                                <div v-if="analysisResult.seniorityCues.length || analysisResult.workFormatCues.length || analysisResult.experienceHints.length" class="analyzer-cues-row">
+                                    <span v-for="c in analysisResult.seniorityCues" :key="`s-${c}`" class="vacancy-source-badge">Level: {{ c }}</span>
+                                    <span v-for="c in analysisResult.workFormatCues" :key="`w-${c}`" class="vacancy-source-badge">Format: {{ c }}</span>
+                                    <span v-for="c in analysisResult.experienceHints" :key="`e-${c}`" class="vacancy-source-badge">Exp: {{ c }}</span>
+                                </div>
+
+                                <div class="ai-skills-columns">
+                                    <div>
+                                        <div class="ai-sub-label">Covered Vacancy Skills ({{ analysisResult.coveredSkills.length }})</div>
+                                        <div class="skill-chips-row">
+                                            <span v-for="s in analysisResult.coveredSkills" :key="s" class="skill-chip matched">{{ s }}</span>
+                                            <span v-if="!analysisResult.coveredSkills.length" class="status-msg">—</span>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <div class="ai-sub-label">Missing Vacancy Skills ({{ analysisResult.missingSkills.length }})</div>
+                                        <div class="skill-chips-row">
+                                            <span v-for="s in analysisResult.missingSkills" :key="s" class="skill-chip missing">{{ s }}</span>
+                                            <span v-if="!analysisResult.missingSkills.length" class="status-msg">None detected</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <ul class="readiness-list">
+                                    <li v-for="item in analysisResult.readiness" :key="item.label" :class="{ ok: item.ok }">
+                                        <span>{{ item.ok ? '✓' : '○' }}</span>
+                                        <span>{{ item.label }}</span>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+                    </details>
+
+                    <div class="apply-step-footer">
+                        <button type="button" class="secondary-btn" @click="goToStep(1)">
+                            ← Resume
+                        </button>
+                        <button type="button" class="primary-btn" @click="goToStep(3)">
+                            Next: Cover Letter →
+                        </button>
                     </div>
                 </div>
             </div>
 
-            <!-- Section 5: Cover Letter (Templates, Additional Prompt, Edit, Upload) -->
-            <div class="pwa-card">
+            <!-- Step 3: Cover Letter -->
+            <div v-else-if="currentStep === 3" class="pwa-card">
                 <div class="card-header-bar">
                     <div>
-                        <h2>5. Tailored Cover Letter</h2>
+                        <h2>3. Tailored Cover Letter</h2>
                         <span class="status-msg">{{ isLetterDirty ? 'Unsaved manual edits' : 'Saved / Ready' }}</span>
                     </div>
                     <div class="ai-letter-actions">
-                        <button
-                            v-if="letterSessionId"
-                            type="button"
-                            class="secondary-btn btn-xs"
-                            @click="resetLetterSession"
-                        >
-                            New Letter Session
-                        </button>
                         <button type="button" class="secondary-btn" @click="triggerCoverUpload">
                             Upload Cover Letter
                         </button>
@@ -440,30 +467,12 @@
                     </div>
                 </div>
 
-                <div class="profile-grid">
-                    <div class="form-field">
-                        <label for="letter-template-select">Cover Letter Template</label>
-                        <select id="letter-template-select" v-model="letterTemplateStyle" class="form-select">
-                            <option v-for="tpl in LETTER_TEMPLATES" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
-                        </select>
-                    </div>
-                    <div class="form-field">
-                        <label for="letter-additional-prompt">Additional Prompting Instructions</label>
-                        <input
-                            id="letter-additional-prompt"
-                            v-model="letterAdditionalPrompt"
-                            type="text"
-                            placeholder="e.g. Keep under 180 words and emphasize leadership"
-                        />
-                    </div>
-                </div>
-
-                <div v-if="coverLetterFileName" class="apply-attached-bar ao-section-spaced">
+                <div v-if="coverLetterFileName" class="apply-attached-bar">
                     <span class="attached-file-pill">Attached Cover Letter File: {{ coverLetterFileName }}</span>
                     <button type="button" class="secondary-btn btn-xs" @click="clearCoverFile">Remove File</button>
                 </div>
 
-                <div class="ai-letter-panel ao-section-spaced">
+                <div class="ai-letter-panel">
                     <label for="apply-letter-textarea" class="sr-only">Tailored Cover Letter Draft</label>
                     <textarea
                         id="apply-letter-textarea"
@@ -473,43 +482,81 @@
                     ></textarea>
                     <div class="ai-match-header">
                         <span class="status-msg">{{ letterWordCount }} words</span>
+                        <span class="status-msg">{{ letterStatus }}</span>
+                    </div>
+                </div>
+
+                <details class="apply-dropdown ao-section-spaced">
+                    <summary class="apply-dropdown-summary">
+                        <span>Letter Template, Prompt &amp; Export Options</span>
+                        <span class="status-msg">{{ letterTemplateStyle }}</span>
+                    </summary>
+                    <div class="apply-dropdown-body">
+                        <div class="profile-grid">
+                            <div class="form-field">
+                                <label for="letter-template-select">Cover Letter Template</label>
+                                <select id="letter-template-select" v-model="letterTemplateStyle" class="form-select">
+                                    <option v-for="tpl in LETTER_TEMPLATES" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
+                                </select>
+                            </div>
+                            <div class="form-field">
+                                <label for="letter-additional-prompt">Additional Prompting Instructions</label>
+                                <input
+                                    id="letter-additional-prompt"
+                                    v-model="letterAdditionalPrompt"
+                                    type="text"
+                                    placeholder="e.g. Keep under 180 words and emphasize leadership"
+                                />
+                            </div>
+                        </div>
                         <div class="ai-letter-actions">
                             <button type="button" class="secondary-btn btn-xs" @click="exportCoverLetter('pdf')">Export Letter PDF</button>
                             <button type="button" class="secondary-btn btn-xs" @click="exportCoverLetter('doc')">Export Letter .doc</button>
-                            <span class="status-msg">{{ letterStatus }}</span>
+                            <button
+                                v-if="letterSessionId"
+                                type="button"
+                                class="secondary-btn btn-xs"
+                                @click="resetLetterSession"
+                            >
+                                New Letter Session
+                            </button>
                         </div>
                     </div>
+                </details>
+
+                <details v-if="canUseClientVision" class="apply-dropdown ao-section-spaced">
+                    <summary class="apply-dropdown-summary">
+                        <span>Client-Side Vision Assistant (Local / BYOK Model Only)</span>
+                        <span class="status-msg">Optional screenshot helper</span>
+                    </summary>
+                    <div class="apply-dropdown-body">
+                        <p class="status-msg" style="margin: 0;">
+                            Images stay strictly between your browser and your chosen client Vision model — never uploaded to AutoOffer backend.
+                        </p>
+                        <div class="file-upload-row">
+                            <input type="file" accept="image/*" aria-label="Analyze job screenshot locally" @change="onClientVisionImage" />
+                            <span class="status-msg">{{ visionStatus }}</span>
+                        </div>
+                        <pre v-if="visionOutput" class="ai-history-response">{{ visionOutput }}</pre>
+                    </div>
+                </details>
+
+                <div class="apply-step-footer">
+                    <button type="button" class="secondary-btn" @click="goToStep(2)">
+                        ← Match &amp; Tailor
+                    </button>
+                    <button type="button" class="primary-btn" @click="goToStep(4)">
+                        Next: Review &amp; Submit →
+                    </button>
                 </div>
             </div>
 
-            <!-- Client-Side-Only Vision Image Panel (strictly disabled on backend path) -->
-            <div v-if="canUseClientVision" class="pwa-card">
+            <!-- Step 4: Autofill Preview & Submit -->
+            <div v-else class="pwa-card">
                 <div class="card-header-bar">
                     <div>
-                        <h2>Client-Side Vision Assistant (Local / BYOK Model Only)</h2>
-                        <span class="status-msg">Images stay strictly between your browser and your chosen client Vision model — never uploaded to AutoOffer backend</span>
-                    </div>
-                </div>
-                <div class="file-upload-row">
-                    <input type="file" accept="image/*" aria-label="Analyze job screenshot locally" @change="onClientVisionImage" />
-                    <span class="status-msg">{{ visionStatus }}</span>
-                </div>
-                <pre v-if="visionOutput" class="ai-history-response ao-section-spaced">{{ visionOutput }}</pre>
-            </div>
-            <iframe ref="printFrame" title="Document Print Frame" class="ao-print-frame"></iframe>
-
-            <FormMapPanel :vacancy="activeVacancy" :profile-id="selectedProfileId" />
-
-            <!-- Section 5: Autofill Preview & Submit -->
-            <div class="pwa-card">
-                <div class="card-header-bar">
-                    <h2>5. Autofill Preview &amp; Submission</h2>
-                    <div class="apply-mode-row">
-                        <label for="apply-mode-select" class="status-msg">Mode:</label>
-                        <select id="apply-mode-select" v-model="submissionMode" class="form-select ao-select-mode">
-                            <option value="semi_automated">Semi-Automated · Autofill &amp; Review</option>
-                            <option value="manual">Manual · Open Posting Only</option>
-                        </select>
+                        <h2>4. Autofill Preview &amp; Submission</h2>
+                        <span class="status-msg">Verify contact data, fill form, and record application</span>
                     </div>
                 </div>
 
@@ -532,7 +579,27 @@
                     </button>
                 </div>
 
+                <details class="apply-dropdown ao-section-spaced">
+                    <summary class="apply-dropdown-summary">
+                        <span>Submission Mode &amp; Form Field Mapping</span>
+                        <span class="status-msg">{{ submissionMode === 'manual' ? 'Manual' : 'Semi-Automated' }}</span>
+                    </summary>
+                    <div class="apply-dropdown-body">
+                        <div class="form-field">
+                            <label for="apply-mode-select">Submission Mode</label>
+                            <select id="apply-mode-select" v-model="submissionMode" class="form-select">
+                                <option value="semi_automated">Semi-Automated · Autofill &amp; Review</option>
+                                <option value="manual">Manual · Open Posting Only</option>
+                            </select>
+                        </div>
+                        <FormMapPanel :vacancy="activeVacancy" :profile-id="selectedProfileId" />
+                    </div>
+                </details>
+
                 <div class="profile-actions-bar">
+                    <button type="button" class="secondary-btn" @click="goToStep(3)">
+                        ← Cover Letter
+                    </button>
                     <button type="button" class="secondary-btn" :disabled="filling" @click="executeAutofill(null)">
                         {{ submissionMode === 'manual' ? 'Open Application Page' : 'Fill Application Form' }}
                     </button>
@@ -542,6 +609,8 @@
                     <span class="status-msg">{{ applyStatus }}</span>
                 </div>
             </div>
+
+            <iframe ref="printFrame" title="Document Print Frame" class="ao-print-frame"></iframe>
         </template>
     </div>
 </template>
@@ -598,6 +667,14 @@ const fallbackVacancy = ref(null);
 const selectedProfileId = ref('');
 const selectedResumeId = ref('');
 const showDescription = ref(false);
+const currentStep = ref(1);
+
+const APPLY_STEPS = [
+    { id: 1, label: 'Resume' },
+    { id: 2, label: 'Match & Tailor' },
+    { id: 3, label: 'Cover Letter' },
+    { id: 4, label: 'Submit' },
+];
 
 const matchResult = ref(null);
 const analysisResult = ref(null);
@@ -666,6 +743,20 @@ const activeResume = computed(() => store.profileResumes.find((r) => r.id === se
 const activeProfileObj = computed(
     () => store.profiles.find((p) => p.profile_id === selectedProfileId.value) || store.activeProfile || {}
 );
+
+const progressPercent = computed(() => Math.round((currentStep.value / APPLY_STEPS.length) * 100));
+
+function isStepDone(stepId) {
+    if (stepId === 1) return Boolean(activeResume.value);
+    if (stepId === 2) return Boolean(matchResult.value || tailoredCvResult.value || analysisResult.value);
+    if (stepId === 3) return Boolean(letterText.value.trim() || coverLetterFileName.value);
+    if (stepId === 4) return Boolean(existingApp.value && existingApp.value.status !== 'Draft');
+    return false;
+}
+
+function goToStep(stepId) {
+    currentStep.value = Math.max(1, Math.min(APPLY_STEPS.length, stepId));
+}
 
 const useBackendAi = computed(
     () => store.settings.use_backend_ai !== false && !store.settings.private_use_only
@@ -749,6 +840,15 @@ watch(
         if (!selectedResumeId.value || !store.profileResumes.some((r) => r.id === selectedResumeId.value)) {
             selectedResumeId.value = store.activeResumeId || store.profileResumes[0]?.id || '';
         }
+    },
+    { immediate: true }
+);
+
+watch(
+    () => activeVacancy.value?.id,
+    () => {
+        currentStep.value = 1;
+        showDescription.value = false;
     },
     { immediate: true }
 );
