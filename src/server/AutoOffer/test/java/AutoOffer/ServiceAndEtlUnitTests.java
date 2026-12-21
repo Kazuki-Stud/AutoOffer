@@ -11,6 +11,7 @@ import AutoOffer.dto.dictionary.BootstrapDictionariesResponse.PlatformItem;
 import AutoOffer.dto.dictionary.BootstrapDictionariesResponse.PositionItem;
 import AutoOffer.dto.dictionary.SkillHotwordDto;
 import AutoOffer.dto.dictionary.SkillSearchDto;
+import AutoOffer.dto.registry.AdminPlatformDto;
 import AutoOffer.dto.registry.SelectorReviewQueueItemDto;
 import AutoOffer.dto.registry.WhitelistPlatformDto;
 import AutoOffer.dto.removal.RemovalRequestDto;
@@ -305,6 +306,21 @@ server.expect(method(HttpMethod.GET))
                                         AdminModerationServiceImpl modService = new AdminModerationServiceImpl(jdbc, namedJdbc);
                                         UUID adminId = UUID.randomUUID();
                                         UUID platId = UUID.randomUUID();
+
+                                        when(jdbc.query(contains("FROM autooffer.platforms_dict"), ArgumentMatchers.<RowMapper<AdminPlatformDto>>any()))
+                                                .thenReturn(List.of(new AdminPlatformDto(
+                                                        platId, "Indeed", "indeed.com", "https://www.indeed.com", "none", null, null, since)));
+                                        assertThat(modService.listPlatforms()).hasSize(1);
+
+                                        assertThatThrownBy(() -> modService.createPlatform(adminId, "Demo", "demo.test", "https://demo.test", "granted", " "))
+                                                .isInstanceOf(ResponseStatusException.class)
+                                                .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+                                                .isEqualTo(HttpStatus.BAD_REQUEST);
+                                        when(namedJdbc.queryForObject(contains("INSERT INTO autooffer.platforms_dict"), any(MapSqlParameterSource.class), eq(UUID.class)))
+                                                .thenReturn(platId);
+                                        assertThat(modService.createPlatform(adminId, "Demo", "demo.test", "https://demo.test", "none", null))
+                                                .isEqualTo(platId);
+
                                         assertThatThrownBy(() -> modService.updatePlatformPermission(platId, adminId, "granted", " "))
                                         .isInstanceOf(ResponseStatusException.class)
                                         .extracting(e -> ((ResponseStatusException) e).getStatusCode())

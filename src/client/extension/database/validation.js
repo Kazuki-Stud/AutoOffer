@@ -2,7 +2,7 @@ const UUID_RE  = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 const ISO_RE   = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const URL_RE   = /^https?:\/\//i;
-const UNSAFE_SELECTOR_RE = /(javascript:|<\s*script|https?:\/\/|data:)/i;
+const UNSAFE_SELECTOR_RE = /(javascript:|vbscript:|data:|blob:|file:|https?:\/\/|<\s*[a-z/!]|(?:^|[\s"'\[;])on(?:abort|blur|change|click|dblclick|error|focus|input|keydown|keypress|keyup|load|mousedown|mousemove|mouseout|mouseover|mouseup|reset|resize|scroll|select|submit|unload|pointer\w+|touch\w+)\s*=|expression\s*\(|url\s*\(|@import|-moz-binding|behavior\s*:|\\[0-9a-f]{2,6}|[\x00-\x1f\x7f])/i;
 
 export const ENUMS = {
   permission_status: ['none', 'pending', 'granted'],
@@ -19,6 +19,8 @@ export const ENUMS = {
   autoapply_cover_letter_mode:['generate_ai', 'local_template', 'none'],
   autoapply_submission_mode:  ['step_through', 'auto_when_clean'],
   autoapply_speed_preset:     ['greedy', 'balanced', 'careful', 'custom'],
+  form_map_status:            ['complete', 'partial', 'blocked', 'error'],
+  custom_answer_field_type:   ['text', 'select', 'radio', 'checkbox', 'textarea', 'number', 'date'],
 };
 
 const uuid  = (req = false) => ({ t: 'uuid', req });
@@ -40,7 +42,7 @@ const idName = { id: uuid(true), name: str(100, true, 1) };
 
 export const RULES = {
   local_device_state: {
-    id: str(20, true), pseudonymous_id: uuid(true), auth_token_enc: enc(), last_synced_at: iso(),
+    id: str(20, true), pseudonymous_id: uuid(true), auth_token_enc: enc(), auth_server_url: url(), last_synced_at: iso(),
   },
   platforms_dict: {
     id: uuid(true), name: str(100, true, 1), code: str(50, true, 1), url: url(true),
@@ -71,7 +73,7 @@ export const RULES = {
     region_id: uuid(), country_id: uuid(), city_id: uuid(),
     salary_from: num(0), salary_to: num(0), currency_id: uuid(),
     level_id: uuid(), work_format_id: uuid(), employment_type_id: uuid(),
-    url: url(true), description: text(false), posted_at: iso(),
+    url: url(true), apply_url: url(), apply_host: str(255), description: text(false), posted_at: iso(),
     sync_level: oneOf(ENUMS.sync_level, true), source: oneOf(ENUMS.vacancy_source, true),
     status: oneOf(ENUMS.vacancy_status, true), skill_ids: uuids(true),
     created_at: iso(true), updated_at: iso(true),
@@ -158,6 +160,27 @@ export const RULES = {
     response_text: text(true),
     diff_summary: text(),
     created_at: iso(true),
+  },
+  vacancy_form_maps: {
+    id: uuid(true),
+    vacancy_id: uuid(true),
+    apply_url: url(true),
+    apply_host: str(255, true, 1),
+    status: oneOf(ENUMS.form_map_status, true),
+    total_steps: int(0, 50, true),
+    steps_json: text(true),
+    stopped_reason: str(100),
+    probed_at: iso(true),
+    updated_at: iso(true),
+  },
+  custom_answers: {
+    id: uuid(true),
+    profile_id: uuid(true),
+    question_pattern: str(500, true, 1),
+    normalized_key: str(255, true, 1),
+    field_type: oneOf(ENUMS.custom_answer_field_type, true),
+    answer_value: text(true),
+    updated_at: iso(true),
   },
 };
 

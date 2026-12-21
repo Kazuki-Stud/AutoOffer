@@ -5,7 +5,7 @@ const sid = (p, n) => `${p}0000000-0000-4000-8000-${String(n).padStart(12, '0')}
 const now = () => new Date().toISOString();
 
 const PLATFORMS = [
-    [1, 'Indeed',           'indeed.com',         'https://www.indeed.com',         'granted'],
+    [1, 'Indeed',           'indeed.com',         'https://www.indeed.com',         'none'],
     [2, 'ZipRecruiter',     'ziprecruiter.com',   'https://www.ziprecruiter.com',   'none'],
     [3, 'We Work Remotely', 'weworkremotely.com', 'https://weworkremotely.com',     'none'],
 ];

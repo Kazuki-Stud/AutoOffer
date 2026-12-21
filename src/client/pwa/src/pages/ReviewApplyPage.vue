@@ -498,6 +498,8 @@
             </div>
             <iframe ref="printFrame" title="Document Print Frame" class="ao-print-frame"></iframe>
 
+            <FormMapPanel :vacancy="activeVacancy" :profile-id="selectedProfileId" />
+
             <!-- Section 5: Autofill Preview & Submit -->
             <div class="pwa-card">
                 <div class="card-header-bar">
@@ -556,6 +558,7 @@ import {
     tailorResumeWithClientAi,
 } from '../../../extension/aiClient.js';
 import { db } from '../../../extension/database/database.js';
+import FormMapPanel from '../components/FormMapPanel.vue';
 import { callBackendAiTask, resetBackendAiSession } from '../services/backendAiClient.js';
 import { LETTER_TEMPLATES, RESUME_TEMPLATES } from '../services/documentTemplates.js';
 import {

@@ -1,10 +1,10 @@
-import { ensureDeviceState, getAuthToken, setAuthToken } from '../../../extension/database/crypto.js';
+import { clearAuthToken, ensureDeviceState, getAuthToken, setAuthToken } from '../../../extension/database/crypto.js';
 import { requestJson } from './httpClient.js';
 
-export async function ensureBackendDeviceCredentials(baseUrl) {
+export async function ensureBackendDeviceCredentials(baseUrl, { forceRefresh = false } = {}) {
     const cleanBase = String(baseUrl || 'http://localhost:8080').replace(/\/+$/, '');
     const state = await ensureDeviceState();
-    let token = await getAuthToken().catch(() => null);
+    let token = forceRefresh ? null : await getAuthToken(cleanBase).catch(() => null);
     if (!token) {
         const res = await requestJson(
             `${cleanBase}/api/devices/register`,
@@ -16,30 +16,46 @@ export async function ensureBackendDeviceCredentials(baseUrl) {
             { timeoutMs: 5000, notifyOnError: false }
         );
         token = res.token;
-        await setAuthToken(token);
+        await setAuthToken(token, cleanBase);
     }
     return { baseUrl: cleanBase, pseudonymousId: state.pseudonymous_id, token };
 }
 
+async function withDeviceRetry(baseUrl, fn) {
+    const creds = await ensureBackendDeviceCredentials(baseUrl, { forceRefresh: false });
+    try {
+        return await fn(creds);
+    } catch (err) {
+        if (err?.status === 401) {
+            await clearAuthToken();
+            const fresh = await ensureBackendDeviceCredentials(baseUrl, { forceRefresh: true });
+            return await fn(fresh);
+        }
+        throw err;
+    }
+}
+
 export async function callBackendAiTask(baseUrl, path, payload, { onStage = null, stream = false } = {}) {
-    const creds = await ensureBackendDeviceCredentials(baseUrl);
     if (!stream || typeof ReadableStream === 'undefined') {
-        return requestJson(
-            `${creds.baseUrl}${path}`,
-            {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-Device-Id': creds.pseudonymousId,
-                    Authorization: `Bearer ${creds.token}`,
+        return withDeviceRetry(baseUrl, (creds) =>
+            requestJson(
+                `${creds.baseUrl}${path}`,
+                {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Device-Id': creds.pseudonymousId,
+                        Authorization: `Bearer ${creds.token}`,
+                    },
+                    body: JSON.stringify(payload),
                 },
-                body: JSON.stringify(payload),
-            },
-            { timeoutMs: 30000, notifyOnError: false }
+                { timeoutMs: 30000, notifyOnError: false }
+            )
         );
     }
+    let creds = await ensureBackendDeviceCredentials(baseUrl);
 
-    const res = await fetch(`${creds.baseUrl}${path}/stream`, {
+    let res = await fetch(`${creds.baseUrl}${path}/stream`, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
@@ -49,6 +65,21 @@ export async function callBackendAiTask(baseUrl, path, payload, { onStage = null
         },
         body: JSON.stringify(payload),
     });
+
+    if (res.status === 401) {
+        await clearAuthToken();
+        creds = await ensureBackendDeviceCredentials(baseUrl, { forceRefresh: true });
+        res = await fetch(`${creds.baseUrl}${path}/stream`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Accept: 'text/event-stream',
+                'X-Device-Id': creds.pseudonymousId,
+                Authorization: `Bearer ${creds.token}`,
+            },
+            body: JSON.stringify(payload),
+        });
+    }
 
     if (!res.ok || !res.body) {
         const bodyText = await res.text().catch(() => '');
@@ -100,53 +131,56 @@ export async function callBackendAiTask(baseUrl, path, payload, { onStage = null
 }
 
 export async function fetchBackendAiHistory(baseUrl, { taskType = null, limit = 50 } = {}) {
-    const creds = await ensureBackendDeviceCredentials(baseUrl);
     const qs = new URLSearchParams();
     if (taskType) qs.set('taskType', taskType);
     qs.set('limit', String(limit));
-    return requestJson(
-        `${creds.baseUrl}/api/ai/history?${qs.toString()}`,
-        {
-            headers: {
-                'X-Device-Id': creds.pseudonymousId,
-                Authorization: `Bearer ${creds.token}`,
+    return withDeviceRetry(baseUrl, (creds) =>
+        requestJson(
+            `${creds.baseUrl}/api/ai/history?${qs.toString()}`,
+            {
+                headers: {
+                    'X-Device-Id': creds.pseudonymousId,
+                    Authorization: `Bearer ${creds.token}`,
+                },
             },
-        },
-        { timeoutMs: 5000, notifyOnError: false }
+            { timeoutMs: 5000, notifyOnError: false }
+        )
     );
 }
 
 export async function sendBackendAiFeedback(baseUrl, callId, rating, note = null) {
-    const creds = await ensureBackendDeviceCredentials(baseUrl);
-    return requestJson(
-        `${creds.baseUrl}/api/ai/history/${encodeURIComponent(callId)}/feedback`,
-        {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-Device-Id': creds.pseudonymousId,
-                Authorization: `Bearer ${creds.token}`,
+    return withDeviceRetry(baseUrl, (creds) =>
+        requestJson(
+            `${creds.baseUrl}/api/ai/history/${encodeURIComponent(callId)}/feedback`,
+            {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Device-Id': creds.pseudonymousId,
+                    Authorization: `Bearer ${creds.token}`,
+                },
+                body: JSON.stringify({ rating, note }),
             },
-            body: JSON.stringify({ rating, note }),
-        },
-        { timeoutMs: 4000, notifyOnError: false }
+            { timeoutMs: 4000, notifyOnError: false }
+        )
     );
 }
 
 export async function resetBackendAiSession(baseUrl, sessionId) {
     if (!sessionId) return;
-    const creds = await ensureBackendDeviceCredentials(baseUrl);
-    return requestJson(
-        `${creds.baseUrl}/api/ai/sessions/reset`,
-        {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-Device-Id': creds.pseudonymousId,
-                Authorization: `Bearer ${creds.token}`,
+    return withDeviceRetry(baseUrl, (creds) =>
+        requestJson(
+            `${creds.baseUrl}/api/ai/sessions/reset`,
+            {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Device-Id': creds.pseudonymousId,
+                    Authorization: `Bearer ${creds.token}`,
+                },
+                body: JSON.stringify({ sessionId }),
             },
-            body: JSON.stringify({ sessionId }),
-        },
-        { timeoutMs: 4000, notifyOnError: false }
+            { timeoutMs: 4000, notifyOnError: false }
+        )
     );
 }

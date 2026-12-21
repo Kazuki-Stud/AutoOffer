@@ -187,20 +187,35 @@
             display: flex;
         }
 
-        .ao-modal-card {
+        dialog.ao-modal-card {
             background: var(--ao-card);
             border-radius: 12px;
             max-width: 680px;
             width: 100%;
             max-height: 85vh;
             overflow-y: auto;
+            padding: 0;
             box-shadow: 0 20px 40px -5px rgba(0, 0, 0, 0.4);
             border: 1px solid var(--ao-border);
-            display: flex;
-            flex-direction: column;
-            position: relative;
             color: var(--ao-text);
             transition: background 0.2s ease, border-color 0.2s ease;
+        }
+
+        dialog.ao-modal-card[open] {
+            display: flex;
+            flex-direction: column;
+        }
+
+        dialog.ao-modal-card:modal {
+            overscroll-behavior: contain;
+        }
+
+        dialog.ao-modal-card::backdrop {
+            background: var(--ao-overlay);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            overflow: hidden;
+            overscroll-behavior: contain;
         }
 
         .ao-modal-header {
@@ -295,7 +310,7 @@
 
         render(rawText) {
             const raw = (rawText !== undefined ? rawText : this.textContent).trim();
-            this.innerHTML = '';
+            this.replaceChildren();
             const lines = raw.split('\n').map(l => l.trim()).filter(Boolean);
             for (const line of lines) {
                 const [val, label] = line.split('|').map(s => s.trim());
@@ -310,26 +325,33 @@
     class AoModal extends HTMLElement {
         connectedCallback() {
             this.innerHTML = `
-                <div class="ao-modal-card">
+                <dialog class="ao-modal-card" closedby="any" aria-labelledby="ao-modal-title">
                     <div class="ao-modal-header">
                         <h2 class="ao-modal-title" id="ao-modal-title">Job Details</h2>
-                        <button class="ao-modal-close" aria-label="Close">&times;</button>
+                        <button type="button" class="ao-modal-close" aria-label="Close">&times;</button>
                     </div>
                     <div class="ao-modal-body" id="ao-modal-body"></div>
                     <div class="ao-modal-footer">
                         <span id="ao-modal-source" class="ao-pill">Direct</span>
                         <a id="ao-modal-link" class="ao-btn" href="#" target="_blank" rel="noopener">Open Source URL</a>
                     </div>
-                </div>
+                </dialog>
             `;
 
+            const dialog = this.querySelector('dialog');
             this.querySelector('.ao-modal-close').addEventListener('click', () => this.close());
-            this.addEventListener('click', (e) => {
-                if (e.target === this) this.close();
-            });
-            window.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape' && this.hasAttribute('open')) this.close();
-            });
+
+            if (!('closedBy' in HTMLDialogElement.prototype)) {
+                const outside = (e) => {
+                    const r = dialog.getBoundingClientRect();
+                    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+                };
+                let pressedOutside = false;
+                dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e); });
+                dialog.addEventListener('pointerup', (e) => {
+                    if (pressedOutside && outside(e)) this.close();
+                });
+            }
         }
 
         open(data) {
@@ -343,11 +365,13 @@
             } else {
                 linkBtn.style.display = 'none';
             }
-            this.setAttribute('open', '');
+            const dialog = this.querySelector('dialog');
+            if (dialog && !dialog.open) dialog.showModal();
         }
 
         close() {
-            this.removeAttribute('open');
+            const dialog = this.querySelector('dialog');
+            if (dialog?.open) dialog.close();
         }
     }
 
@@ -365,6 +389,8 @@
         setTheme: (theme) => {
             const next = theme === 'light' ? 'light' : 'dark';
             document.documentElement.setAttribute('data-theme', next);
+            const schemeMeta = document.querySelector('meta[name="color-scheme"]');
+            if (schemeMeta) schemeMeta.content = next;
             localStorage.setItem('ao_theme', next);
             window.dispatchEvent(new CustomEvent('ao-theme-changed', { detail: { theme: next } }));
         },

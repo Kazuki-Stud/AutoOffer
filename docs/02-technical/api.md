@@ -58,7 +58,7 @@ docs/
 │   └── api.md                                    # API Documentation ADR, strategy & checklist
 └── api/
     ├── README.md                                 # Hub & navigation table
-    ├── openapi.yaml                              # OpenAPI 3.1.0 spec (27 operations, examples, ErrorResponseBody)
+    ├── openapi.yaml                              # OpenAPI 3.1.0 spec (43 operations, examples, ErrorResponseBody)
     ├── redocly.yaml                              # Redocly CLI lint ruleset
     ├── CHANGELOG.md                              # Versioning policy & release history
     ├── guides/
@@ -90,8 +90,8 @@ sequenceDiagram
     else Authenticated or Public route
         Filters->>Ctrl: Dispatch to handler
         Ctrl->>Svc: Validate DTOs & execute business logic
-        alt Policy / SQL / Validation error
-            Svc-->>Client: 400 / 403 / 404 / 409 (ErrorResponseBody)
+        alt Policy / Guardrail / Rate Limit / SQL / Validation error
+            Svc-->>Client: 400 / 403 / 404 / 409 / 429 / 503 (ErrorResponseBody)
         else Success
             Svc-->>Client: 200 / 201 / 202 / 204 JSON + X-Request-Id
         end
@@ -135,7 +135,7 @@ Legend: ✅ Fully implemented · ⚠️ Partially implemented · ❌ Not impleme
 | :--- | :--- | :--- |
 | **No Hosted Static Redoc Site on GitHub Pages Yet** | CI builds `redoc.html` as a workflow artifact rather than publishing it to a public URL (`docs` branch / Pages) alongside the PWA. | Add a GitHub Pages deploy step for `docs/api/redoc.html` under `/AutoOffer/api/` or similar path. |
 | **No Consumer-Driven Pact Contracts** | OpenAPI schema drift is caught by Redocly lint and integration tests, not formal Pact broker verification between Extension/PWA and Spring Boot. | Add Pact JS tests in `src/client/pwa` and Pact JVM provider verification in `src/server/AutoOffer`. |
-| **No Server-Side HTTP `429` Rate Limiter** | Rate-limit guidance relies on client throttling (`1.5–3.5 s`) and reverse-proxy configuration. | Configure Nginx/Caddy `limit_req` or Bucket4j and document `429 Too Many Requests` + `Retry-After` headers. |
+| **Rate Limiting Scoped to AI Endpoints** | `/api/ai/*` enforces server-side `429 RATE_LIMIT_EXCEEDED` (`20 req/min` via `AiRateLimiter`), while general CRUD routes rely on client throttling (`1.5–3.5 s`) and reverse-proxy rules. | Configure Nginx/Caddy `limit_req` or Bucket4j on public CRUD endpoints if exposed without a CDN/proxy. |
 
 ---
 

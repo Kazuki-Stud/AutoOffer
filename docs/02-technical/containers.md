@@ -103,30 +103,33 @@ Multi-stage `Dockerfile` layer separation and secret-aware `exec` entrypoint (PI
     ENV JAVA_OPTS="-XX:MaxRAMPercentage=40.0 -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=32m -XX:MaxDirectMemorySize=32m -XX:+UseSerialGC -Xss256k -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/urandom"
     HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
         CMD wget -q -O /dev/null http://localhost:8080/actuator/health/readiness || exit 1
-    ENTRYPOINT ["sh", "-c", "for v in DB_APP_PASSWORD DB_MIGRATOR_PASSWORD JWT_SECRET DEVICE_TOKEN_PEPPER CH_PASSWORD; do eval fp=\\${${v}_FILE:-}; if [ -n \"$fp\" ] && [ -f \"$fp\" ]; then export \"$v=$(tr -d '\\r\\n' < \"$fp\")\"; fi; done; exec java $JAVA_OPTS org.springframework.boot.loader.launch.JarLauncher"]
+    ENTRYPOINT ["sh", "-c", "for v in DB_APP_PASSWORD DB_MIGRATOR_PASSWORD JWT_SECRET DEVICE_TOKEN_PEPPER CH_PASSWORD LLM_API_KEY LLM_FAST_API_KEY LLM_FALLBACK_API_KEY; do eval fp=\\${${v}_FILE:-}; if [ -n \"$fp\" ] && [ -f \"$fp\" ]; then export \"$v=$(tr -d '\\r\\n' < \"$fp\")\"; fi; done; exec java $JAVA_OPTS org.springframework.boot.loader.launch.JarLauncher"]
 
 #### Diagrams
 
-Network segmentation and container communication flow:
+Network segmentation and container service-interaction flow (`autooffer-server` bridges `app-public`, `db-internal`, and `monitoring-internal`):
 
                         +-----------------------------+
                         |      app-public (bridge)    |
                         |  :8080 -> app               |
                         |  :3000 -> grafana           |
-                        +--------------+--------------+
-                                       |
-               +-----------------------+-----------------------+
-               |                                               |
-    +----------v-----------+                       +-----------v-----------+
-    | db-internal          |                       | monitoring-internal   |
-    | (internal: true)     |                       | (internal: true)      |
-    | - autooffer-postgres |                       | - autooffer-prometheus|
-    | - autooffer-clickhouse                       | - autooffer-alertmgr  |
-    | - autooffer-redis    |                       | - autooffer-loki      |
-    | - autooffer-server   |                       | - autooffer-promtail  |
-    +----------------------+                       | - autooffer-grafana   |
-                                                   | - autooffer-server    |
-                                                   +-----------------------+
+                        +------+---------------+------+
+                               |               |
+                               v               v
+    +----------------------------------+   +-----------------------------------------+
+    |        autooffer-server          |   |           monitoring-internal           |
+    |  Alpine jlink JRE 26 (289 MB)    |   |             (internal: true)            |
+    |  Connected to all 3 networks     |   |                                         |
+    +---+--------------+-----------+---+   |  prometheus --(scrapes /actuator)--> app|
+        |              |           |       |  prometheus --(alerts.yml)--> alertmgr  |
+        | SQL/JDBC     | HTTP/8123 | RESP  |  promtail   --(docker.sock)-> loki      |
+        v              v           v       |  grafana    --(queries)-----> prom+loki |
+    +----------------------------------+   +-----------------------------------------+
+    |    db-internal (internal: true)  |
+    |  - autooffer-postgres (pgvector) |
+    |  - autooffer-clickhouse (24.8)   |
+    |  - autooffer-redis (7.4)         |
+    +----------------------------------+
 
 Full build pipeline, caching flow, and measured metrics are documented in `src/server/AutoOffer/README.md` (Sections 3 & 7).
 

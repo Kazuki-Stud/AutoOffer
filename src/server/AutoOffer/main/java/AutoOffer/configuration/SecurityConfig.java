@@ -14,16 +14,20 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import org.springframework.security.web.util.matcher.IpAddressMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -44,7 +48,15 @@ public class SecurityConfig {
     private final AdminJwtFilter adminJwtFilter;
     private final ObjectProvider<ObjectMapper> objectMapperProvider;
 
-    @Value("${app.cors.allowed-origins:*}")
+    private static final List<IpAddressMatcher> INTERNAL_PROMETHEUS_NETS = List.of(
+            new IpAddressMatcher("127.0.0.0/8"),
+            new IpAddressMatcher("::1/128"),
+            new IpAddressMatcher("10.0.0.0/8"),
+            new IpAddressMatcher("172.16.0.0/12"),
+            new IpAddressMatcher("192.168.0.0/16")
+    );
+
+    @Value("${app.cors.allowed-origins:http://localhost:*,http://127.0.0.1:*,https://kazuki-stud.github.io,chrome-extension://*}")
     private String allowedOrigins;
 
     @Bean
@@ -52,9 +64,23 @@ public class SecurityConfig {
         return http
                 .cors(Customizer.withDefaults())
                 .csrf(AbstractHttpConfigurer::disable)
+                .headers(headers -> headers
+                        .contentTypeOptions(Customizer.withDefaults())
+                        .frameOptions(frame -> frame.deny())
+                        .referrerPolicy(ref -> ref.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
+                        .contentSecurityPolicy(csp -> csp.policyDirectives("default-src 'none'; frame-ancestors 'none'")))
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/health", "/actuator/health/**", "/actuator/prometheus").permitAll()
+                        .requestMatchers("/api/health", "/actuator/health/**").permitAll()
+                        .requestMatchers("/actuator/prometheus").access((authentication, context) -> {
+                            Authentication authObj = authentication.get();
+                            boolean isAdmin = authObj != null
+                                    && authObj.isAuthenticated()
+                                    && authObj.getAuthorities().stream()
+                                            .anyMatch(a -> SecurityConstants.ROLE_ADMIN.equals(a.getAuthority()));
+                            boolean isInternal = isInternalNetwork(context.getRequest().getRemoteAddr());
+                            return new AuthorizationDecision(isAdmin || isInternal);
+                        })
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**", "/v3/api-docs.yaml").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/devices/register").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/admin/auth/login").permitAll()
@@ -116,5 +142,18 @@ public class SecurityConfig {
     @Bean
     public AuthenticationManager authenticationManager(AuthenticationConfiguration cfg) throws Exception {
         return cfg.getAuthenticationManager();
+    }
+
+    private static boolean isInternalNetwork(String remoteAddr) {
+        if (remoteAddr == null || remoteAddr.isBlank()) {
+            return false;
+        }
+        String cleanIp = remoteAddr.split("%")[0].trim();
+        for (IpAddressMatcher matcher : INTERNAL_PROMETHEUS_NETS) {
+            if (matcher.matches(cleanIp)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

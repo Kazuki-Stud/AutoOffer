@@ -190,7 +190,7 @@
                                         Open Tab
                                     </a>
                                     <button
-                                        v-if="['needs_attention', 'failed', 'skipped'].includes(it.status)"
+                                        v-if="['needs_attention', 'failed', 'skipped', 'awaiting_review'].includes(it.status)"
                                         type="button"
                                         class="secondary-btn btn-xs"
                                         @click="store.retryOrSkipAutoApplyItem(batch.id, it.vacancy_id, 'retry', { runImmediately: true })"
@@ -218,11 +218,92 @@
                                 <span v-for="f in it.actually_filled" :key="f" class="skill-chip matched">{{ f }}</span>
                             </div>
 
-                            <div v-if="(it.missing_required || []).length" class="skill-chips-row">
-                                <span class="status-msg">Missing required:</span>
-                                <span v-for="(mf, mIdx) in it.missing_required" :key="mIdx" class="skill-chip missing">
-                                    {{ mf.descriptor || mf }}
-                                </span>
+                            <div v-if="(it.missing_required || []).length" class="aa-unknown-fields-box">
+                                <div class="ai-sub-label" style="margin-bottom: 0;">
+                                    Missing Required Fields ({{ it.missing_required.length }}) — Resolve &amp; Click Retry
+                                </div>
+                                <div v-for="(mf, mIdx) in it.missing_required" :key="mIdx" class="aa-unknown-field-row">
+                                    <div class="aa-unknown-field-info">
+                                        <strong>{{ mf.descriptor || mf.labelText || mf.name || mf }}</strong>
+                                        <span v-if="mf.suggestedSelector" class="job-row-meta">
+                                            &lt;{{ mf.tag || 'input' }}{{ mf.type ? ` type="${mf.type}"` : '' }}&gt;
+                                            · Selector: <code>{{ mf.suggestedSelector }}</code>
+                                        </span>
+                                    </div>
+                                    <div class="aa-unknown-map-actions">
+                                        <template v-if="mf.type === 'file'">
+                                            <label class="secondary-btn btn-xs" style="cursor: pointer;">
+                                                Attach PDF/DOCX to Resume
+                                                <input
+                                                    type="file"
+                                                    accept=".pdf,.doc,.docx"
+                                                    class="ao-hidden-input"
+                                                    @change="attachMissingResumeFile(batch, $event)"
+                                                />
+                                            </label>
+                                            <button
+                                                v-if="mf.suggestedSelector"
+                                                type="button"
+                                                class="secondary-btn btn-xs"
+                                                @click="saveSpecificFieldMapping(it.vacancy_id, 'form_resume_upload', mf.suggestedSelector)"
+                                            >
+                                                Map Resume Upload
+                                            </button>
+                                        </template>
+                                        <template v-else-if="mf.type === 'checkbox'">
+                                            <button
+                                                type="button"
+                                                class="primary-btn btn-xs"
+                                                @click="saveMissingFieldAnswer(batch, mf, 'yes')"
+                                            >
+                                                Save: Checked (Yes)
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="secondary-btn btn-xs"
+                                                @click="saveMissingFieldAnswer(batch, mf, 'no')"
+                                            >
+                                                Save: Unchecked
+                                            </button>
+                                        </template>
+                                        <template v-else>
+                                            <input
+                                                v-model="missingAnswerDrafts[`${batch.id}:${it.vacancy_id}:${mIdx}`]"
+                                                type="text"
+                                                class="inline-notes-input"
+                                                :aria-label="`Custom answer for ${mf.descriptor || 'required field'}`"
+                                                placeholder="Reusable answer..."
+                                            />
+                                            <button
+                                                type="button"
+                                                class="primary-btn btn-xs"
+                                                @click="saveMissingFieldAnswer(batch, mf, missingAnswerDrafts[`${batch.id}:${it.vacancy_id}:${mIdx}`], `${batch.id}:${it.vacancy_id}:${mIdx}`)"
+                                            >
+                                                Save Answer
+                                            </button>
+                                            <select
+                                                v-if="mf.suggestedSelector"
+                                                v-model="missingMapChoices[`${batch.id}:${it.vacancy_id}:${mIdx}`]"
+                                                class="form-select ao-select-compact"
+                                                aria-label="Map missing field selector"
+                                            >
+                                                <option value="">Map selector...</option>
+                                                <option v-for="opt in FORM_SELECTOR_TARGETS" :key="opt.code" :value="opt.code">
+                                                    {{ opt.label }}
+                                                </option>
+                                            </select>
+                                            <button
+                                                v-if="mf.suggestedSelector"
+                                                type="button"
+                                                class="secondary-btn btn-xs"
+                                                :disabled="!missingMapChoices[`${batch.id}:${it.vacancy_id}:${mIdx}`]"
+                                                @click="saveMissingSelectorMapping(batch.id, it.vacancy_id, mIdx, mf.suggestedSelector)"
+                                            >
+                                                Save Selector
+                                            </button>
+                                        </template>
+                                    </div>
+                                </div>
                             </div>
 
                             <div v-if="(it.unmapped_fields || []).length" class="aa-unknown-fields-box">
@@ -290,6 +371,29 @@
                 </div>
             </div>
         </div>
+
+        <div class="pwa-card">
+            <div class="card-header-bar">
+                <h2>Saved Custom Form Answers</h2>
+                <span class="tag-status">{{ store.customAnswers.length }} rules</span>
+            </div>
+            <div v-if="!store.customAnswers.length" class="status-msg">
+                No custom form answers saved yet. Probe any vacancy form to map recurring questions once and reuse them across applications.
+            </div>
+            <div v-else class="jobs-list">
+                <div v-for="ans in store.customAnswers" :key="ans.id" class="job-row-card">
+                    <div>
+                        <strong>{{ ans.question_pattern }}</strong>
+                        <div class="job-row-meta">
+                            Answer: <strong>{{ ans.answer_value }}</strong> · Type: {{ ans.field_type }}
+                        </div>
+                    </div>
+                    <button type="button" class="clear-button btn-xs" @click="store.removeCustomAnswer(ans.id)">
+                        Delete
+                    </button>
+                </div>
+            </div>
+        </div>
     </div>
 </template>
 
@@ -299,7 +403,7 @@ import { newId, nowIso } from '../../../extension/database/repository.js';
 import { repairSelectorsWithClientAi } from '../../../extension/aiClient.js';
 import { callBackendAiTask } from '../services/backendAiClient.js';
 import { callExtension } from '../services/bridge.js';
-import { formatDateTime, isSafeHttpUrl, toStringArray } from '../utils/helpers.js';
+import { fileToBase64, formatDateTime, isSafeHttpUrl, toStringArray } from '../utils/helpers.js';
 import { logger } from '../services/logger.js';
 import { useAppStore } from '../stores/appStore.js';
 
@@ -310,10 +414,13 @@ const statusMsg = ref('');
 const saving = ref(false);
 const expandedBatches = ref(new Set());
 const selectorMapChoices = reactive({});
+const missingAnswerDrafts = reactive({});
+const missingMapChoices = reactive({});
 const aiFieldProposals = reactive({});
 const repairingItemKey = ref('');
 
 const FORM_SELECTOR_TARGETS = [
+    { code: 'form_full_name', label: 'Full Name' },
     { code: 'form_first_name', label: 'First Name' },
     { code: 'form_last_name', label: 'Last Name' },
     { code: 'form_email', label: 'Email' },
@@ -539,6 +646,72 @@ async function saveLoggedSelectorMapping(batchId, vacancyId, idx, selectorString
         store.notify(`Saved selector "${selectorString}" for ${elementCode}.`, 'success');
     } catch (err) {
         logger.error('JobsPage.saveLoggedSelectorMapping', err);
+        store.notify(err.message, 'error');
+    }
+}
+
+async function saveSpecificFieldMapping(vacancyId, elementCode, selectorString) {
+    const url = vacancyUrl(vacancyId);
+    if (!elementCode || !url || !selectorString) return;
+    try {
+        await store.saveFormSelectorMapping(url, elementCode, selectorString);
+        store.notify(`Saved selector "${selectorString}" for ${elementCode}.`, 'success');
+    } catch (err) {
+        logger.error('JobsPage.saveSpecificFieldMapping', err);
+        store.notify(err.message, 'error');
+    }
+}
+
+async function saveMissingSelectorMapping(batchId, vacancyId, idx, selectorString) {
+    const elementCode = missingMapChoices[`${batchId}:${vacancyId}:${idx}`];
+    await saveSpecificFieldMapping(vacancyId, elementCode, selectorString);
+}
+
+async function saveMissingFieldAnswer(batch, mf, rawValue, draftKey = null) {
+    const val = String(rawValue ?? '').trim();
+    if (!val) {
+        store.notify('Enter an answer value to save.', 'warning');
+        return;
+    }
+    const pattern = mf?.descriptor || mf?.labelText || mf?.name || mf?.id || String(mf);
+    const rawType = (mf?.type || mf?.tag || 'text').toLowerCase();
+    const fieldType = ['select', 'radio', 'checkbox', 'textarea', 'number', 'date'].includes(rawType)
+        ? rawType
+        : 'text';
+    try {
+        await store.saveCustomAnswer({
+            profile_id: batch.profile_id || store.activeProfileId,
+            question_pattern: pattern,
+            field_type: fieldType,
+            answer_value: val,
+        });
+        if (draftKey) missingAnswerDrafts[draftKey] = '';
+        store.notify(`Saved reusable answer for "${pattern}". Click Retry to re-fill.`, 'success');
+    } catch (err) {
+        logger.error('JobsPage.saveMissingFieldAnswer', err);
+        store.notify(err.message, 'error');
+    }
+}
+
+async function attachMissingResumeFile(batch, event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+        store.notify(`File "${file.name}" exceeds the 10 MB limit.`, 'error');
+        return;
+    }
+    try {
+        const file_data_b64 = await fileToBase64(file);
+        await store.attachFileToResume(batch.resume_id, batch.profile_id, {
+            file_name: file.name,
+            mime_type: file.type || 'application/pdf',
+            file_data_b64,
+            clear_file: false,
+        });
+        store.notify(`Attached "${file.name}" to your resume. Click Retry to upload it.`, 'success');
+    } catch (err) {
+        logger.error('JobsPage.attachMissingResumeFile', err);
         store.notify(err.message, 'error');
     }
 }

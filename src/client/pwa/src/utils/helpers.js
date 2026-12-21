@@ -124,11 +124,9 @@ export function base64ToBlob(b64, mimeType = 'application/octet-stream') {
 }
 
 export async function fetchWithTimeout(url, options = {}, timeoutMs = 4000) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-        return await fetch(url, { ...options, signal: controller.signal });
-    } finally {
-        clearTimeout(timer);
-    }
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const signal = options?.signal
+        ? AbortSignal.any([options.signal, timeoutSignal])
+        : timeoutSignal;
+    return fetch(url, { ...options, signal });
 }

@@ -20,7 +20,7 @@ export function ensureDeviceState() {
       let row = await db.local_device_state.get(DEVICE_ROW_ID);
       if (!row) {
         const secret_key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-        row = { id: DEVICE_ROW_ID, pseudonymous_id: crypto.randomUUID(), secret_key, auth_token_enc: null, last_synced_at: null };
+        row = { id: DEVICE_ROW_ID, pseudonymous_id: crypto.randomUUID(), secret_key, auth_token_enc: null, auth_server_url: null, last_synced_at: null };
         await db.local_device_state.add(row);
       }
       return row;
@@ -42,14 +42,37 @@ export async function decryptSecret(envelope) {
   return new TextDecoder().decode(buf);
 }
 
-export async function setAuthToken(token) {
-  await ensureDeviceState();
-  await db.local_device_state.update(DEVICE_ROW_ID, { auth_token_enc: await encryptSecret(token) });
+function normalizeServerOrigin(serverUrl) {
+  return serverUrl ? String(serverUrl).trim().replace(/\/+$/, '') : null;
 }
-export async function getAuthToken() {
+
+export async function setAuthToken(token, serverUrl = null) {
+  await ensureDeviceState();
+  await db.local_device_state.update(DEVICE_ROW_ID, {
+    auth_token_enc: await encryptSecret(token),
+    auth_server_url: normalizeServerOrigin(serverUrl),
+  });
+}
+
+export async function getAuthToken(expectedServerUrl = null) {
   const row = await ensureDeviceState();
   const fresh = await db.local_device_state.get(row.id);
-  return fresh?.auth_token_enc ? decryptSecret(fresh.auth_token_enc) : null;
+  if (!fresh?.auth_token_enc) return null;
+  if (expectedServerUrl) {
+    const cleanExpected = normalizeServerOrigin(expectedServerUrl);
+    if (!fresh.auth_server_url || fresh.auth_server_url !== cleanExpected) {
+      return null;
+    }
+  }
+  return decryptSecret(fresh.auth_token_enc);
+}
+
+export async function clearAuthToken() {
+  await ensureDeviceState();
+  await db.local_device_state.update(DEVICE_ROW_ID, {
+    auth_token_enc: null,
+    auth_server_url: null,
+  });
 }
 
 export async function saveCredentials({ id, profile_id, platform_id, account_identifier, secret }) {

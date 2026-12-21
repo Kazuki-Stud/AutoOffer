@@ -508,6 +508,61 @@ paths:
         "403":
           $ref: "#/components/responses/ForbiddenError"
 
+  /api/admin/platforms:
+    get:
+      tags: [Admin Platforms]
+      summary: List registered job boards with permission references
+      description: Returns all rows from `autooffer.platforms_dict` including `permissionReference` and `permissionGrantedAt` for registry admins.
+      operationId: listPlatformsAdmin
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Registered platforms list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdminPlatformDto"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+    post:
+      tags: [Admin Platforms]
+      summary: Register a new job board or ATS domain
+      description: Creates a new entry in `autooffer.platforms_dict` and evicts whitelist/dictionary caches.
+      operationId: createPlatformAdmin
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePlatformRequest"
+            example:
+              name: "Demo Board"
+              code: "demo-board.test"
+              url: "https://demo-board.test"
+              permissionStatus: "none"
+      responses:
+        "201":
+          description: Platform created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
   /api/admin/platforms/{id}/permission:
     patch:
       tags: [Admin Platforms]
@@ -1635,6 +1690,26 @@ components:
       properties:
         currentPassword: { type: string, maxLength: 128 }
         newPassword: { type: string, minLength: 10, maxLength: 128 }
+    AdminPlatformDto:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        code: { type: string }
+        url: { type: string }
+        permissionStatus: { type: string, enum: [none, pending, granted] }
+        permissionReference: { type: ["string", "null"] }
+        permissionGrantedAt: { type: ["string", "null"], format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CreatePlatformRequest:
+      type: object
+      required: [name, code, url]
+      properties:
+        name: { type: string, maxLength: 100 }
+        code: { type: string, maxLength: 50, pattern: "^[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$" }
+        url: { type: string, maxLength: 255, pattern: "^https?://.*" }
+        permissionStatus: { type: string, enum: [none, pending, granted] }
+        permissionReference: { type: string, maxLength: 500 }
     UpdatePermissionRequest:
       type: object
       required: [permissionStatus]

@@ -8,11 +8,12 @@ An initial prototype used imperative DOM manipulation across vanilla JS view scr
 
 ## Decision
 We migrated `src/client/pwa` to a **Vue 3 SPA** built with **Vite**, using:
-- **Vue Router (`vue-router`)** with hash history and lazy-loaded route components across 5 pages (`/vacancies`, `/applications`, `/jobs`, `/profile`, `/settings`).
-- **Pinia (`pinia`)** (`useAppStore`) as a centralized reactive store bridging local IndexedDB (`Dexie`), Chrome extension external messaging (`bridge.js`), and UI state.
+- **Vue Router (`vue-router`)** with hash history and lazy-loaded route components across 10 routes (`/vacancies`, `/vacancies/:vacancyId`, `/apply/:vacancyId?`, `/applications`, `/jobs`, `/platforms`, `/ai-history`, `/profile`, `/settings`, `/admin`).
+- **Pinia (`pinia`)** (`useAppStore`) as a centralized reactive store bridging local IndexedDB (`Dexie` v10), Chrome extension external messaging (`bridge.js`), and UI state.
+- **Offline Service Worker Precaching:** A Vite `writeBundle` plugin (`injectSwPrecachePlugin()` in `vite.config.mjs`) injects all compiled JS/CSS/SVG/PNG assets into `dist/sw.js` so offline reloads work immediately after the first visit.
 - **Modular folder structure**: `components/`, `pages/`, `services/`, `composables/`, `stores/`, `models/` (`types.js` JSDoc contracts + `constants.js`), `router/`, `utils/`, `styles/`, `tests/`, and `e2e/`.
 - **Centralized HTTP wrapper & error boundary**: `httpClient.js` parses server error payloads and handles HTTP `400`/`401`/`403`/`404`/`5xx`, timeouts, and network errors via `ToastContainer.vue`, complemented by `ErrorBoundary.vue` (`onErrorCaptured` + `unhandledrejection`) and `logger.js`.
-- **Quality & Testing**: ESLint (`eslint-plugin-vue`), Prettier, Vitest + `@vue/test-utils` unit/integration tests against `fake-indexeddb` + live Spring Boot backend, and Playwright E2E tests.
+- **Quality & Testing**: ESLint (`eslint-plugin-vue`), Prettier, 8 Vitest + `@vue/test-utils` unit/integration suites against `fake-indexeddb` + live Spring Boot backend, and Playwright E2E tests (including first-visit offline Service Worker reload).
 
 ## Alternatives Considered
 
@@ -50,50 +51,64 @@ src/client/pwa/
 ├── .prettierrc                  # Formatting rules
 ├── playwright.config.mjs        # Playwright E2E configuration
 ├── e2e/
-│   └── pwa.spec.js              # Multi-viewport route & modal E2E + Adaptive UI verification
+│   └── pwa.spec.js              # Multi-viewport route, modal & first-visit offline SW reload E2E tests
 ├── tests/
-│   ├── pwa.spec.js              # Real-backend & real-DOM unit tests (6 specs)
-│   ├── components.spec.js       # Offline component & page unit tests (6 specs)
-│   └── integration.spec.js      # Real-IndexedDB & Router integration tests (4 specs)
+│   ├── pwa.spec.js              # Real-backend & real-DOM unit tests
+│   ├── components.spec.js       # Offline component & page unit tests
+│   ├── integration.spec.js      # Real-IndexedDB & Router integration tests
+│   ├── phase4.spec.js           # Client document extraction, templates & Vision gating tests
+│   ├── phase5.spec.js           # CV diff/drift, AI history & server-optional AI toggle tests
+│   └── batchA.spec.js..batchC.spec.js # Dexie v10, form helpers, AdminPage & PlatformsPage tests
 └── src/
     ├── main.js                  # App bootstrap, Pinia, Router, SW registration
     ├── App.vue                  # Root shell (Skip link, Header, Main, ErrorBoundary, Modals, Toasts)
-    ├── router/index.js          # 5 lazy-loaded hash routes
+    ├── router/index.js          # 10 lazy-loaded hash routes
     ├── composables/useDeviceInfo.js # Reactive viewport, orientation, aspect & keyboard detection
-    ├── stores/appStore.js       # Global Pinia store (profiles, vacancies, apps, settings, AI)
+    ├── stores/appStore.js       # Global Pinia store (profiles, vacancies, apps, settings, AI, AutoApply)
     ├── models/
     │   ├── constants.js         # Skill dictionaries, AI model presets, application statuses
     │   └── types.js             # JSDoc @typedef contracts for local entities & API DTOs
     ├── services/
+    │   ├── backendAiClient.js   # Device-auth + SSE client for /api/ai/*
     │   ├── bridge.js            # Extension messaging, Dexie mirroring, JSON backup export/import
+    │   ├── documentExtractor.js # Client-side pdfjs-dist & mammoth text extraction
+    │   ├── documentTemplates.js # Multi-template local CV & letter HTML/MD rebuilder
     │   ├── httpClient.js        # Centralized fetch wrapper with 400/401/403/404/5xx parsing
     │   ├── logger.js            # Structured console logger
-    │   └── resumeExport.js      # Client-side PDF (print frame) & Word (.doc) generation
+    │   ├── resumeExport.js      # Client-side PDF (print frame), Word (.doc) & Markdown export
+    │   ├── textDiff.js          # LCS line diff & similarity/drift percentage
+    │   └── vacancyAnalyzer.js   # Deterministic offline vacancy/resume skill analyzer
     ├── utils/helpers.js         # URL safety, date formatting, base64/blob & array helpers
     ├── styles/main.css          # Design tokens, WCAG AA contrast, responsive/modal layout, 44px touch rules
     ├── components/
-    │   ├── AppHeader.vue        # Brand, connection status badge, nav links/bottom bar, theme toggle
+    │   ├── AppHeader.vue        # Brand, connection status badge, 8 nav links/bottom bar, theme toggle
     │   ├── StatsGrid.vue        # Reusable KPI summary grid component
-    │   ├── VacancyModal.vue     # Detailed vacancy inspection modal
-    │   ├── ReviewApplyModal.vue # AI match evaluation, letter editor, autofill launcher
+    │   ├── AutoApplyModal.vue   # Batch AutoApply configuration & conflict resolution modal
+    │   ├── VacancyFormModal.vue # Manual vacancy create/edit modal
+    │   ├── FormMapPanel.vue     # Dry-run multi-step form probe & custom-answer mapper
     │   ├── AiConsentModal.vue   # GDPR opt-in prompt prior to remote AI calls
     │   ├── HotwordsChart.vue    # SVG bar chart querying backend skill demand
     │   ├── ToastContainer.vue   # Global toast notification stack
     │   └── ErrorBoundary.vue    # Vue onErrorCaptured + unhandledrejection boundary
     └── pages/
-        ├── VacanciesPage.vue    # Search, filters, grid/list toggle, vacancy cards, analytics
+        ├── VacanciesPage.vue    # Search, filters, grid/list toggle, multi-select, bulk delete/probe
+        ├── VacancyDetailPage.vue# Full vacancy inspection, form probe & collected-field diagnostics
+        ├── ReviewApplyPage.vue  # Analyzer, AI match, CV tailor + diff, cover letter, autofill workspace
         ├── ApplicationsPage.vue # Lifecycle status table/cards + inline follow-up notes
-        ├── JobsPage.vue         # Automation job CRUD & platform chip selection
+        ├── JobsPage.vue         # Automation job CRUD, AutoApply queue monitor & custom answers
+        ├── PlatformsPage.vue    # Whitelist registry & local selector editor/rollback
+        ├── AiHistoryPage.vue    # AI call audit log & satisfaction feedback (/ai-history)
         ├── ProfilePage.vue      # Multi-profile & resume variant manager + exports
-        └── SettingsPage.vue     # Display preferences, AI provider config, sync & backups
+        ├── SettingsPage.vue     # Display preferences, AI provider config, AutoApply timings, blacklist & backups
+        └── AdminPage.vue        # Registry admin moderation console (/admin)
 ~~~
 
 ### Key Implementation Decisions
 
 | Decision | Rationale |
 |---|---|
-| Reuse `src/client/extension/database/*` and `aiClient.js` directly from `services/` & `stores/` | Prevents duplicating IndexedDB schema (Dexie v7), AES-GCM key encryption, and PII stripping across extension and PWA |
-| Hash routing (`createWebHashHistory`), lazy `import()` routes & `defineAsyncComponent` modals | Works seamlessly offline (`sw.js`) and on static subpaths (`/AutoOffer/`), while keeping `aiClient.js` out of the initial chunk |
+| Reuse `src/client/extension/database/*` and `aiClient.js` directly from `services/` & `stores/` | Prevents duplicating IndexedDB schema (Dexie v10), AES-GCM key encryption, and PII stripping across extension and PWA |
+| Hash routing (`createWebHashHistory`), lazy `import()` routes & Vite `sw.js` chunk precaching | Works offline immediately after the first visit (`injectSwPrecachePlugin` in `vite.config.mjs`) and on static subpaths (`/AutoOffer/`) |
 | Centralized `httpClient.js` + `ErrorBoundary.vue` + `ToastContainer.vue` | Guarantees consistent `400`/`401`/`403`/`404`/`5xx` handling, backend error extraction, timeouts, and user-visible feedback |
 | JSDoc `@typedef` models (`src/models/types.js`) + runtime `validation.js` | Documents exact `camelCase` backend DTOs vs `snake_case` local IndexedDB entities without requiring TypeScript rewrite of extension modules |
 | Real-backend Vitest unit/integration tests + Playwright E2E | Verifies isolated components, form validation, IndexedDB persistence, and real-browser layout/routing |
@@ -107,23 +122,23 @@ flowchart TB
     Main[main.js] --> App[App.vue]
     App --> Header[AppHeader.vue]
     App --> EB[ErrorBoundary.vue]
-    EB --> Router[Vue Router - 5 Lazy Pages]
-    Router --> VP[VacanciesPage]
-    Router --> AP[ApplicationsPage]
-    Router --> JP[JobsPage]
-    Router --> PP[ProfilePage]
-    Router --> SP[SettingsPage]
+    EB --> Router[Vue Router - 10 Lazy Routes]
+    Router --> VP[VacanciesPage / VacancyDetailPage]
+    Router --> RP[ReviewApplyPage / ApplicationsPage]
+    Router --> JP[JobsPage / PlatformsPage / AiHistoryPage]
+    Router --> PP[ProfilePage / SettingsPage / AdminPage]
 
-    App --> Modals[VacancyModal / ReviewApplyModal / AiConsentModal]
+    App --> Modals[VacancyFormModal / AutoApplyModal / AiConsentModal]
     App --> Toasts[ToastContainer.vue]
 
-    VP & AP & JP & PP & SP & Modals --> Store[Pinia: useAppStore]
+    VP & RP & JP & PP & Modals --> Store[Pinia: useAppStore]
     Store --> Bridge[services/bridge.js]
     Store --> HTTP[services/httpClient.js]
+    Store --> AI[services/backendAiClient.js]
     Store --> Export[services/resumeExport.js]
     Bridge --> Ext[Chrome Extension Runtime]
-    Bridge --> Dexie[(IndexedDB / Dexie v7)]
-    HTTP --> API[Backend REST API]
+    Bridge --> Dexie[(IndexedDB / Dexie v10)]
+    HTTP & AI --> API[Backend REST API]
 ~~~
 
 **Primary User Flow Diagram:**
@@ -204,13 +219,13 @@ flowchart LR
 | 2 | Architecture & user flow diagrams + tech justification | ✅ | Included in `docs/02-technical/frontend.md` |
 | 3 | API documentation & sample payloads for client endpoints | ✅ | Included above + `src/models/types.js` + `OpenApiConfiguration.java` |
 | 4 | Separation into components, pages, services, composables, stores, models, styles | ✅ | `src/client/pwa/src/{components,pages,services,composables,stores,models,styles}` |
-| 5 | Routing (≥ 3–4 routes) + lazy loading | ✅ | 5 lazy routes in `src/router/index.js` |
+| 5 | Routing (≥ 3–4 routes) + lazy loading | ✅ | 10 lazy routes in `src/router/index.js` |
 | 6 | Local + global state management | ✅ | Component `ref`/`reactive` + Pinia `useAppStore` (`src/stores/appStore.js`) |
 | 7 | Clear data interfaces / types | ✅ | JSDoc `@typedef` contracts (`src/models/types.js`) + `jsconfig.json` + runtime `validation.js` |
 | 8 | Centralized HTTP handling, global error boundary, toasts, skeleton loading states | ✅ | `httpClient.js`, `ErrorBoundary.vue`, `ToastContainer.vue`, `.ao-skeleton` across views |
 | 9 | Forms with validation, tables/lists, search/filter/sort | ✅ | `ProfilePage.vue`, `JobsPage.vue`, `SettingsPage.vue`, `VacanciesPage.vue`, `ApplicationsPage.vue` |
 | 10 | ESLint + Prettier + logging | ✅ | `eslint.config.js`, `.prettierrc`, `src/services/logger.js` |
-| 11 | Unit tests (≥ 3 components/services) + Integration/E2E tests | ✅ | `tests/pwa.spec.js` (6 specs), `tests/components.spec.js` (6 specs), `tests/integration.spec.js` (4 specs), `e2e/pwa.spec.js` (14 specs covering 9 viewports, theme/scale/form flow, and small-viewport modal flows) |
+| 11 | Unit tests (≥ 3 components/services) + Integration/E2E tests | ✅ | 8 Vitest suites (`pwa`, `components`, `integration`, `phase4`, `phase5`, `batchA`–`batchC`) + `e2e/pwa.spec.js` (9 viewports, modal flows, and first-visit offline Service Worker reload) |
 | 12 | Lighthouse ≥ 90 benchmark report | ✅ | Lighthouse audit achieved **100 Performance**, **100 Accessibility**, **100 Best Practices**, **91 SEO** (after WCAG 2.1 AA contrast, heading hierarchy, and modal responsiveness fixes) |
 
 ## Known Limitations

@@ -98,6 +98,8 @@
                 </div>
             </div>
 
+            <FormMapPanel :vacancy="vacancy" :profile-id="store.activeProfileId || ''" />
+
             <div class="pwa-card">
                 <div class="card-header-bar">
                     <div>
@@ -146,6 +148,7 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { db } from '../../../extension/database/database.js';
+import FormMapPanel from '../components/FormMapPanel.vue';
 import VacancyFormModal from '../components/VacancyFormModal.vue';
 import { APPLICATION_STATUSES } from '../models/constants.js';
 import { logger } from '../services/logger.js';

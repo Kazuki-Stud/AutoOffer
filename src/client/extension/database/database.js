@@ -147,6 +147,12 @@ export class LocalJobDatabase extends Dexie {
             ai_call_history: 'id, task_type, execution_path, model_used, target_id, created_at',
         });
 
+        this.version(10).stores({
+            local_vacancies: 'id, platform_id, source_host, position_id, company_id, region_id, country_id, city_id, currency_id, level_id, work_format_id, employment_type_id, &url, apply_url, apply_host, sync_level, status, source, created_at, updated_at, *skill_ids, [platform_id+updated_at]',
+            vacancy_form_maps: 'id, &vacancy_id, apply_url, apply_host, status, probed_at, updated_at',
+            custom_answers: 'id, profile_id, normalized_key, field_type, updated_at, &[profile_id+normalized_key]',
+        });
+
         attachValidation(this);
     }
 }

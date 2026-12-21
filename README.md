@@ -24,15 +24,15 @@ The system automates vacancy collection, resume-to-vacancy matching, cover lette
 
 | Layer | Technology | Purpose |
 | :--- | :--- | :--- |
-| **Browser Extension** | JavaScript (Vite), Chrome Extensions API, Dexie.js | Scrapes job boards via registry selectors, fills application forms, manages local encrypted state |
-| **PWA Dashboard** | Vue 3, Pinia, Vue Router, Vite, Vitest, Playwright | Local vacancy & application lifecycle SPA, profile/resume editor, responsive UI, JSON backup export/import |
-| **Backend & ETL** | Java 26, Spring Boot 4.1.2, Spring Security, JPA, Liquibase, Gradle | Layered REST API, pseudonymous device auth (HMAC-SHA-256), admin JWT auth (BCrypt), scheduled ClickHouse ETL |
-| **Cache** | Redis 7.4 (`spring-boot-starter-data-redis`) | TTL-managed caching for whitelist, dictionaries, approved selectors, and skill hotwords (`48MB` LRU) |
-| **OLTP Database** | PostgreSQL 16.6 (`autooffer` schema) | 3NF registry, deduplicated/sanitized public vacancies, RBAC (`app_read`, `app_write`, `app_admin`), ETL metadata |
+| **Browser Extension** | JavaScript (Vite), Chrome Extensions API, Dexie.js v10 | Scrapes permitted job boards via registry selectors, probes & fills multi-step forms, manages local encrypted state |
+| **PWA Dashboard** | Vue 3, Pinia, Vue Router, Vite, Vitest, Playwright | 10-route offline-first SPA, local PDF/DOCX extraction & CV diffing, AutoApply batch manager, responsive UI |
+| **Backend & ETL** | Java 26, Spring Boot 4.1.2, Spring Security, JPA, Liquibase, Gradle | Layered REST API, AI Task Orchestrator (Virtual Threads/SSE), pseudonymous device auth, admin JWT auth, ClickHouse ETL |
+| **Cache** | Redis 7.4 (`spring-boot-starter-data-redis`) | TTL caching for whitelist, dictionaries, selectors, hotwords, AI responses & embeddings (`48MB` LRU) |
+| **OLTP & RAG Database** | PostgreSQL 16 (`pgvector/pgvector:pg16`, `autooffer` schema) | 3NF registry, sanitized vacancies, RBAC (`app_read`, `app_write`, `app_admin`), `pgvector` RAG chunks, ETL metadata |
 | **OLAP Database** | ClickHouse 24.8 (`autooffer_olap`) | Columnar 3-layer analytical store (`MergeTree`, `ReplacingMergeTree`, `SummingMergeTree`, MVs & window views) |
 | **Observability** | Prometheus, Alertmanager, Loki, Promtail, Grafana | `/actuator/prometheus` scraping, structured JSON log aggregation, dashboards |
 | **CI/CD** | GitHub Actions, Checkstyle, JaCoCo, Testcontainers, Trivy | Automated quality gate (`>= 80%` coverage), dependency/image vulnerability scans, GHCR push & SSH Compose deploy |
-| **Client NoSQL** | IndexedDB via Dexie.js (v7, 28 object stores) | Local profiles, resumes, cover letters, applications, match scores, and encrypted secrets |
+| **Client NoSQL** | IndexedDB via Dexie.js (v10, 33 active object stores) | Local profiles, resumes, cover letters, applications, match scores, AutoApply queues, form maps, AI history & encrypted secrets |
 
 ---
 
@@ -45,11 +45,12 @@ AutoOffer/
 ├── docs/
 │   ├── 01-project-overview/       # Problem statement, goals, features, scope, stakeholders
 │   ├── 02-technical/
+│   │   ├── ai-assistant.md        # AI Assistant ADR, RAG/tools, model choices & criteria checklist
 │   │   ├── api.md                 # API Documentation ADR, strategy & criteria checklist
 │   │   ├── backend.md             # Back-End ADR, implementation details & criteria checklist
 │   │   ├── containers.md          # Containerization ADR, architecture, metrics & criteria checklist
 │   │   ├── frontend.md            # Front-End Architecture ADR (Vue 3 SPA, Pinia, Router, tests)
-│   │   ├── adaptive-ui.md         # Adaptive UI ADR (280px–4K responsive layout, 44px touch targets, themes)
+│   │   ├── adaptive-ui.md         # Adaptive UI ADR (240px–4K responsive layout, 44px touch targets, themes)
 │   │   ├── database.md            # Databases Criterion ADR, implementation & checklist (OLTP, OLAP, NoSQL)
 │   │   └── assets/
 │   │       ├── db/
@@ -71,7 +72,7 @@ AutoOffer/
 │   └── generate_db_docs.py        # DDL/schema scraper regenerating dictionary & Mermaid diagrams
 └── src/
     ├── client/
-    │   ├── extension/             # Chrome extension + Dexie v7 schema, validation, crypto, seed
+    │   ├── extension/             # Chrome extension + Dexie v10 schema, validation, crypto, seed
     │   └── pwa/                   # Offline-capable Vue 3 SPA/PWA dashboard (components, pages, stores, tests, e2e)
     └── server/AutoOffer/
         ├── Dockerfile.base        # Custom Alpine 3.21 + jlink Java 26 JRE base image
@@ -89,13 +90,14 @@ AutoOffer/
         ├── config/checkstyle/     # checkstyle.xml rules
         ├── docker/                # Postgres roles, ClickHouse OLAP DDL, Prometheus, Alertmanager, Loki, Promtail, Grafana
         ├── main/
-        │   ├── java/AutoOffer/    # Controllers, services, repositories, entities, security, ETL, exception handler
+        │   ├── java/AutoOffer/    # Controllers, services, ai/, repositories, entities, security, ETL, exception handler
         │   └── resources/
         │       ├── application.yaml
+        │       ├── ai/kb/         # 100 Markdown RAG guides
         │       ├── logback/       # local.xml & production.xml (JSON stdout)
-        │       └── db/            # Liquibase migrations (01__schema.sql .. V5__etl_meta.sql) & seed/
+        │       └── db/            # Liquibase migrations (01__schema.sql .. V7__url_and_admin_platforms_hardening.sql) & seed/
         └── test/
-            └── java/AutoOffer/    # Unit tests & PostgresGrantsAndLiquibaseIntegrationTest (Testcontainers)
+            └── java/AutoOffer/    # 10 unit, security, AI benchmark & Testcontainers integration suites
 ```
 
 ---
@@ -133,10 +135,10 @@ Alternative environment modes (see [`src/server/AutoOffer/README.md`](src/server
 * **Production Lightweight (PostgreSQL + API only, 2 containers):** `docker compose -f docker-compose.prod-lite.yml up -d`
 
 What happens automatically on startup:
-1. **PostgreSQL (`postgres:16.6-alpine`)** runs `docker/postgres/init/01-init-roles.sh`, creating `DB_MIGRATOR_USER` (schema owner) and non-superuser `DB_APP_USER`.
+1. **PostgreSQL (`pgvector/pgvector:pg16`)** runs `docker/postgres/init/01-init-roles.sh`, enabling `vector`, creating `DB_MIGRATOR_USER` (schema owner) and non-superuser `DB_APP_USER`.
 2. **ClickHouse (`clickhouse/clickhouse-server:24.8-alpine`)** runs `docker/clickhouse/init/01-olap-schema.sql`, initializing `raw_vacancies`, `stg_vacancies`, `dm_skill_demand`, `mv_stg_to_skill_demand`, and `v_top_skills_by_position`.
-3. **Redis (`redis:7.4-alpine`)** starts with a `48mb` LRU cache limit for dictionary, whitelist, selector, and hotword caches.
-4. **Spring Boot (`app`)** runs **Liquibase** (`db.changelog-master.xml`) using `DB_MIGRATOR_USER` to apply `01__schema.sql` through `V5__etl_meta.sql` and `db/seed/test_data.sql`, then switches to `DB_APP_USER` at runtime and executes an initial incremental ETL sync to ClickHouse.
+3. **Redis (`redis:7.4-alpine`)** starts with a `48mb` LRU cache limit for dictionary, whitelist, selector, hotword, and AI caches.
+4. **Spring Boot (`app`)** runs **Liquibase** (`db.changelog-master.xml`) using `DB_MIGRATOR_USER` to apply `01__schema.sql` through `V7__url_and_admin_platforms_hardening.sql` and `db/seed/test_data.sql`, switches to `DB_APP_USER` at runtime, ingests Markdown KB files, and runs an initial incremental ETL sync to ClickHouse.
 5. **Prometheus, Alertmanager, Loki, Promtail, and Grafana** start scraping `/actuator/prometheus` and JSON stdout logs.
 
 ### 3. Verify Tests, Code Quality & Coverage Gate
@@ -152,7 +154,7 @@ Verified coverage (`./gradlew check`): **88.73% LINE** (`606/683`) and **72.07% 
 ### 4. Verify Endpoints & Observability
 Once `docker compose ps` shows all services healthy (replace `localhost:8080` with your deployed production URL if accessing externally):
 * **API Health Check:** `GET http://localhost:8080/api/health`
-* **Actuator Readiness / Prometheus:** `GET http://localhost:8080/actuator/health/readiness`, `GET http://localhost:8080/actuator/prometheus`
+* **Actuator Readiness / Prometheus:** `GET http://localhost:8080/actuator/health/readiness`, `GET http://localhost:8080/actuator/prometheus` *(restricted to `ROLE_ADMIN` or internal/loopback Docker networks)*
 * **Swagger UI (local profile):** `http://localhost:8080/swagger-ui.html` (OpenAPI spec: [`docs/api/openapi.yaml`](docs/api/openapi.yaml))
 * **Public Registry & Vacancies:** `GET http://localhost:8080/api/registry/whitelist`, `GET http://localhost:8080/api/vacancies`
 * **OLAP Skill Demand (ClickHouse):** `GET http://localhost:8080/api/analytics/skills-demand`
@@ -228,7 +230,7 @@ npm run build      # outputs unpacked build to src/client/extension/dist
 | **Security & Input Validation** | `security/` (`DeviceTokenAuthFilter`, `AdminJwtFilter`, `JwtUtils`), `BCryptPasswordEncoder(12)`, `HMAC-SHA-256`, Bean Validation DTOs, `db/changelog/01__schema.sql` & `03__roles.sql` |
 | **Redis Caching** | `configuration/CacheConfig.java`, `configuration/CacheNames.java`, `docker-compose.yml` (`redis:7.4-alpine`) |
 | **Observability (Metrics & Logs)** | `docker/prometheus/`, `docker/loki/`, `docker/promtail/`, `docker/grafana/`, `docker/alertmanager/` |
-| **Testing & Coverage (`>= 80%`)** | `src/server/AutoOffer/test/java/AutoOffer/` (5 unit test classes + `PostgresGrantsAndLiquibaseIntegrationTest` via Testcontainers), JaCoCo `0.80` check in `build.gradle` (**88.73% LINE**, **72.07% BRANCH**) |
+| **Testing & Coverage (`>= 80%`)** | `src/server/AutoOffer/test/java/AutoOffer/` (9 unit/MockMvc/AI benchmark suites + `PostgresGrantsAndLiquibaseIntegrationTest` via Testcontainers), JaCoCo `0.80` check in `build.gradle` (**88.73% LINE**, **72.07% BRANCH**) |
 | **CI/CD & Production Deployment** | `.github/workflows/ci-cd.yml` (Checkstyle + tests + JaCoCo + Trivy + GHCR + SSH Compose deploy), `src/server/AutoOffer/Dockerfile`, `src/server/AutoOffer/docker-compose.yml` |
 
 ---
@@ -256,11 +258,11 @@ npm run build      # outputs unpacked build to src/client/extension/dist
     * SPA Entry & Router: `src/client/pwa/src/main.js`, `src/client/pwa/src/App.vue`, `src/client/pwa/src/router/index.js`
     * Pinia Store, Models & Services: `src/client/pwa/src/stores/appStore.js`, `src/client/pwa/src/models/types.js`, `src/client/pwa/src/services/`
     * Components & Pages: `src/client/pwa/src/components/`, `src/client/pwa/src/pages/`
-    * Unit, Integration & E2E Tests: `src/client/pwa/tests/pwa.spec.js`, `src/client/pwa/tests/integration.spec.js`, `src/client/pwa/e2e/pwa.spec.js`
+    * Unit, Integration & E2E Tests: `src/client/pwa/tests/pwa.spec.js`, `src/client/pwa/tests/components.spec.js`, `src/client/pwa/tests/integration.spec.js`, `src/client/pwa/tests/phase4.spec.js`, `src/client/pwa/tests/phase5.spec.js`, `src/client/pwa/tests/batchA.spec.js`–`batchC.spec.js`, `src/client/pwa/e2e/pwa.spec.js`
 * **Adaptive UI Criterion (ADR, Breakpoints, Touch & Contrast Checklist):** [`docs/02-technical/adaptive-ui.md`](docs/02-technical/adaptive-ui.md)
     * Responsive CSS, Dark/Light Tokens & `44px` Touch Targets: `src/client/pwa/src/styles/main.css`
     * Device Detection & Display Controls: `src/client/pwa/src/composables/useDeviceInfo.js`, `src/client/pwa/src/pages/SettingsPage.vue`
-    * Generated 3-Device Screenshots: `docs/02-technical/assets/screenshots/`
+    * Generated 3-Device Screenshots & Mockup PDF Generator: `docs/02-technical/assets/screenshots/`, `scripts/generate-adaptive-pdf.mjs`
 
 ---
 

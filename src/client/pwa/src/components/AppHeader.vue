@@ -73,20 +73,26 @@ const navItems = [
     },
     {
         to: '/jobs',
-        label: 'Jobs & Automation',
+        label: 'Jobs',
         shortLabel: 'Jobs',
         iconPath: 'M13 2L3 14h9l-1 8 10-12h-9l1-8z',
     },
     {
+        to: '/platforms',
+        label: 'Platforms',
+        shortLabel: 'Platforms',
+        iconPath: 'M4 6h16M4 12h16M4 18h10',
+    },
+    {
         to: '/profile',
-        label: 'Profile & Resumes',
+        label: 'Profile',
         shortLabel: 'Profile',
         iconPath: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
     },
     {
         to: '/ai-history',
-        label: 'AI History',
-        shortLabel: 'AI Log',
+        label: 'History',
+        shortLabel: 'History',
         iconPath: 'M12 8v4l3 3m6-3a9 9 0 1 1-18 0 9 9 0 0 1 18 0z',
     },
     {
@@ -94,6 +100,12 @@ const navItems = [
         label: 'Settings',
         shortLabel: 'Settings',
         iconPath: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.4-1.5a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74 0-1.25.4-1.51 1z',
+    },
+    {
+        to: '/admin',
+        label: 'Admin',
+        shortLabel: 'Admin',
+        iconPath: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
     },
 ];
 </script>

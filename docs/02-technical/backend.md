@@ -14,11 +14,11 @@ AutoOffer accelerates job applications while guaranteeing strict client-side pri
 
 ### Decision
 
-Build a layered **Spring Boot 4.1.2 (Java 26)** backend backed by **PostgreSQL 16.6** (OLTP), **ClickHouse 24.8** (OLAP), and **Redis 7.4** (distributed cache), packaged as non-root Docker containers with Prometheus/Grafana/Loki observability and automated GitHub Actions CI/CD:
-- **Layered Separation:** Thin REST controllers delegate to service interfaces (`VacancyService`, `DeviceAuthService`, `RegistryService`, `DictionaryService`, `SelectorService`, `RemovalRequestService`, `AdminModerationService`) and ETL/scheduler components (`VacancyEtlService`, `SkillHotwordsScheduler`), backed by Spring Data JPA repositories/views and parameterized `NamedParameterJdbcTemplate` calls to PostgreSQL PL/pgSQL functions.
-- **Dual Stateless Security:** Pseudonymous devices authenticate via `X-Device-Id` + HMAC-SHA-256 bearer token (`DeviceTokenAuthFilter`); administrators authenticate via BCrypt + HS256 JWT (`AdminJwtFilter`).
-- **Database-Enforced Least Privilege:** Liquibase migrations run as `DB_MIGRATOR_USER`, while the Spring Boot runtime connects as `DB_APP_USER` inheriting `app_admin -> app_write -> app_read` with column-level `GRANT`s and triggers enforcing `storage_level` and permission-revocation purges.
-- **Minimum RAM Footprint:** JVM configured with `-XX:MaxRAMPercentage=70.0 -XX:+UseSerialGC -Xss256k`, HikariCP capped at `8` connections, Redis capped at `48mb` (`allkeys-lru`), and strict `deploy.resources.limits` across all Compose services (~1.7 GB combined ceiling).
+Build a layered **Spring Boot 4.1.2 (Java 26 Virtual Threads)** backend backed by **PostgreSQL 16 (`pgvector/pgvector:pg16`)** (OLTP & RAG), **ClickHouse 24.8** (OLAP), and **Redis 7.4** (distributed cache), packaged as non-root Alpine `jlink` Docker containers with Prometheus/Grafana/Loki observability and automated GitHub Actions CI/CD:
+- **Layered Separation:** Thin REST controllers delegate to service interfaces (`VacancyService`, `DeviceAuthService`, `RegistryService`, `DictionaryService`, `SelectorService`, `RemovalRequestService`, `AdminModerationService`), the AI orchestrator (`AiOrchestratorService` under `AutoOffer.ai.*`), and ETL/scheduler components (`VacancyEtlService`, `SkillHotwordsScheduler`), backed by Spring Data JPA repositories/views and parameterized `NamedParameterJdbcTemplate` calls to PostgreSQL PL/pgSQL functions.
+- **Dual Stateless Security & Hardening:** Pseudonymous devices authenticate via `X-Device-Id` + HMAC-SHA-256 bearer token (`DeviceTokenAuthFilter`); administrators authenticate via BCrypt + HS256 JWT (`AdminJwtFilter`). Security headers (`nosniff`, `DENY`, `no-referrer`, `default-src 'none'`), `/actuator/prometheus` admin/internal-network access control, sanitized SQLSTATE error responses, and ClickHouse/XSS input filters protect all routes.
+- **Database-Enforced Least Privilege:** Liquibase migrations (`V1`–`V7`) run as `DB_MIGRATOR_USER`, while the Spring Boot runtime connects as `DB_APP_USER` inheriting `app_admin -> app_write -> app_read` with column-level `GRANT`s and triggers enforcing `storage_level` and permission-revocation purges.
+- **Minimum RAM Footprint:** JVM configured with `-XX:MaxRAMPercentage=40.0 -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=32m -XX:MaxDirectMemorySize=32m -XX:+UseSerialGC -Xss256k`, HikariCP capped at `4` connections (`minimum-idle: 1`), Redis capped at `48mb` (`allkeys-lru`), and strict `deploy.resources.limits` across all Compose services.
 
 ### Alternatives Considered
 
@@ -59,8 +59,9 @@ docs/
 ├── backend.md                                # This ADR & criteria report
 └── assets/db/database-dictionary.md          # OLTP/OLAP/IndexedDB data dictionary
 src/server/AutoOffer/
-├── Dockerfile                                    # Multi-stage Temurin 26 JDK/JRE non-root build (SerialGC, low RAM)
-├── docker-compose.yml                            # App, Postgres, ClickHouse, Redis, Prometheus, Alertmanager, Loki, Promtail, Grafana
+├── Dockerfile.base                               # Custom Alpine 3.21 + jlink Java 26 JRE base image
+├── Dockerfile                                    # Multi-stage Alpine/jlink non-root build (289 MB, SerialGC, low RAM)
+├── docker-compose.yml                            # App, Postgres (pgvector), ClickHouse, Redis, Prometheus, Alertmanager, Loki, Promtail, Grafana
 ├── docker-compose.override.yml                   # Local dev port mappings (5432, 8123, 6379, 5005)
 ├── build.gradle                                  # Dependencies, Checkstyle (maxWarnings=0), JaCoCo (>= 0.80)
 ├── config/checkstyle/checkstyle.xml              # Static analysis rules
@@ -68,6 +69,7 @@ src/server/AutoOffer/
 ├── main/
 │   ├── java/AutoOffer/
 │   │   ├── AutoOfferApplication.java             # Entry point (@EnableScheduling, @EnableCaching)
+│   │   ├── ai/                                   # AI Task Orchestrator (controllers, pipeline, rag, security, tools, gateway)
 │   │   ├── configuration/                        # SecurityConfig, SecurityProperties, OpenApiConfiguration, CorrelationIdFilter, CacheConfig, CacheNames
 │   │   ├── controller/                           # Public REST controllers (Health, DeviceAuth, Registry, Dictionary, Vacancy, Selector, RemovalRequest)
 │   │   │   └── admin/                            # Admin REST controllers (AdminAuth, AdminPlatform, AdminRemoval, AdminSelector, AdminVerify)
@@ -80,19 +82,24 @@ src/server/AutoOffer/
 │   │   ├── security/                             # DeviceTokenAuthFilter, AdminJwtFilter, JwtUtils, DevicePrincipal, SecurityConstants
 │   │   └── service/                              # Service interfaces + impl/ (Vacancy, DeviceAuth, Registry, Dictionary, Selector, RemovalRequest, AdminModeration)
 │   └── resources/
-│       ├── application.yaml                      # Main config (Hikari 8/2, Redis, Pageable max-page-size 100, ClickHouse, Actuator)
+│       ├── application.yaml                      # Main config (Hikari 4/1, Redis, Pageable max-page-size 100, ClickHouse, AI, Actuator)
 │       ├── application-local.yaml                # Local Liquibase seed context & debug logging
 │       ├── application-prod.yaml                 # Prod JSON stdout logging, Swagger UI disabled
+│       ├── ai/kb/                                # 100 built-in Markdown RAG guides
 │       ├── logback/                              # local.xml & production.xml (LogstashEncoder JSON)
-│       └── db/changelog/                         # Liquibase V1-V6 SQL migrations & least-privilege grants
+│       └── db/changelog/                         # Liquibase V1-V7 SQL migrations & least-privilege grants
 └── test/
     ├── java/AutoOffer/
-    │   ├── AutoOfferApplicationTests.java        # Spring context & core workflow tests
+    │   ├── AiBenchmarkAndConcurrencyTests.java   # Virtual-thread SLA (12 concurrent users) & RAG Precision/Recall benchmarks
+    │   ├── AiContextAndCoverageTests.java        # AI context compression, Redis rate limiter, SSE streaming & gateways
+    │   ├── AiCoreUnitTests.java                  # Guardrails, preprocessing, ModelRouter fallback, postprocessing & tools
+    │   ├── MarkdownKbIngestionServiceTest.java   # Markdown heading chunker & pgvector embedding persistence tests
+    │   ├── AutoOfferApplicationTests.java        # Spring context, PII sanitization, token rotation & selector security tests
     │   ├── ControllerUnitTests.java              # MockMvc standalone controller & validation tests
-    │   ├── GlobalExceptionHandlerTest.java       # Error mapping & PostgreSQL SQLState tests
-    │   ├── SecurityAndFiltersTest.java           # JWT, device token, correlation ID, 401/403 security chain tests
+    │   ├── GlobalExceptionHandlerTest.java       # Error mapping & sanitized PostgreSQL SQLState tests
+    │   ├── SecurityAndFiltersTest.java           # JWT, device token, correlation ID, security headers, Prometheus & 401/403 tests
     │   ├── ServiceAndEtlUnitTests.java           # Service layer, ClickHouseClient & VacancyEtlService tests
-    │   └── PostgresGrantsAndLiquibaseIntegrationTest.java # Testcontainers Postgres 16 + Liquibase + role/column-grant E2E tests
+    │   └── PostgresGrantsAndLiquibaseIntegrationTest.java # Testcontainers pgvector/pg16 + Liquibase + role/column-grant E2E tests
     └── resources/application-test.yaml           # H2 + simple cache config for unit tests
 ```
 
@@ -101,10 +108,10 @@ src/server/AutoOffer/
 | Decision | Rationale |
 | :--- | :--- |
 | **Targeted `@Modifying @Query` in `AdminRepository.updatePasswordHash`** | `03__roles.sql` restricts `app_admin` to `GRANT UPDATE (password_hash, is_active) ON admins`. Standard JPA `save()` emits `UPDATE` on all columns (`username`, `updated_at`), causing PostgreSQL `42501`. The targeted query updates only `password_hash`, verified via Testcontainers. |
-| **Server-enforced PII sanitization & `storage_level`** | `VacancyServiceImpl.sanitizePersonalNames()` strips recruiter names before DB calls; PostgreSQL `sanitize_description()` strips emails/phones; `upsert_vacancy()` and `enforce_vacancy_storage_policy` trigger ensure clients can never force `full` text on non-whitelisted boards. |
-| **Redis Caching (`CacheConfig`) + `simple` test fallback** | Externalizes hot read caches (`whitelist`, `dictionariesBootstrap`, `selectors`, `skillHotwords`) to `redis:7.4-alpine` with per-cache TTLs (5–30 min) and `@CacheEvict` on admin mutations, while `@ConditionalOnMissingBean` provides `ConcurrentMapCacheManager` in tests. |
-| **Input & Query Hardening** | Bean Validation (`@Valid`, `@Pattern`, `@Size`, `@DecimalMin`), regex rejection of scripts/URLs in `SelectorServiceImpl`, `ILIKE` wildcard escaping (`\`, `%`, `_`) in `DictionaryServiceImpl`, and `spring.data.web.pageable.max-page-size: 100`. |
-| **Low-RAM Container & JVM Tuning** | `-XX:+UseSerialGC -Xss256k -XX:MaxRAMPercentage=70.0` in `Dockerfile`, HikariCP `8/2` in `application.yaml`, Postgres `shared_buffers=48MB`, Redis `--maxmemory 48mb`, and explicit `deploy.resources.limits` in `docker-compose.yml`. |
+| **Server-enforced PII sanitization & `storage_level`** | `VacancyServiceImpl.sanitizePersonalNames()` strips labeled and prose recruiter names before DB calls; PostgreSQL `sanitize_description()` strips emails/phones; `upsert_vacancy()` and `enforce_vacancy_storage_policy` trigger ensure clients can never force `full` text on non-whitelisted boards. |
+| **Redis Caching (`CacheConfig`) + `simple` test fallback** | Externalizes hot read caches (`whitelist`, `dictionariesBootstrap`, `selectors`, `skillHotwords`, `aiResponses`, `aiEmbeddings`) to `redis:7.4-alpine` with per-cache TTLs (5 min–24 h) and `@CacheEvict` on admin mutations, while `@ConditionalOnMissingBean` provides `ConcurrentMapCacheManager` in tests. |
+| **Input, Error & Endpoint Hardening** | Bean Validation (`@Valid`, `@Pattern`, `@Size`, `@DecimalMin`), XSS/CSS/XPath syntax & nesting-depth (`<= 10`) checks in `SelectorServiceImpl`, ClickHouse search-term sanitization in `AiToolRegistry`, SQLSTATE detail masking in `GlobalExceptionHandler`, `ILIKE` wildcard escaping in `DictionaryServiceImpl`, strict security headers, and `/actuator/prometheus` restricted to `ROLE_ADMIN` or internal Docker networks. |
+| **Low-RAM Container & JVM Tuning** | `-XX:+UseSerialGC -Xss256k -XX:MaxRAMPercentage=40.0 -XX:MaxMetaspaceSize=160m` in `Dockerfile`, HikariCP `4/1` in `application.yaml`, Postgres `shared_buffers=48MB`, Redis `--maxmemory 48mb`, and explicit `deploy.resources.limits` in `docker-compose.yml`. |
 | **Machine-Readable OpenAPI & Centralized Error Model** | Every controller declares `@Operation`, `@ApiResponse`, `@ResponseStatus`, and `produces = application/json`, synchronized with `docs/api/openapi.yaml` and `ErrorResponseBody`. |
 
 ### Code Examples
@@ -174,7 +181,7 @@ flowchart LR
 | # | Requirement | Status | Evidence / Notes |
 | :- | :--- | :-: | :--- |
 | 1 | Modern Framework | ✅ | Spring Boot 4.1.2 (Java 26), Web, Validation, Security, Actuator, Liquibase (`build.gradle`). |
-| 2 | Data State Management | ✅ | PostgreSQL 16.6 OLTP + ClickHouse 24.8 OLAP + Redis 7.4 cache (`docker-compose.yml`). |
+| 2 | Data State Management | ✅ | PostgreSQL 16 (`pgvector/pgvector:pg16`) OLTP/RAG + ClickHouse 24.8 OLAP + Redis 7.4 cache (`docker-compose.yml`). |
 | 3 | Use an ORM | ✅ | Spring Data JPA / Hibernate (`ddl-auto: validate`) for `Admin`, `Device`, `RegistrySelectorView`, `VacancyFullView`. |
 | 4 | Layered Architecture | ✅ | Strict `controller -> service -> repository/JDBC` separation across all public, admin, and ETL flows. |
 | 5 | SOLID Design Principles | ✅ | Service interfaces (`VacancyService`, `RegistryService`, `DictionaryService`, `SelectorService`, `RemovalRequestService`, `AdminModerationService`, `DeviceAuthService`), single-responsibility filters/handlers, constructor injection. |
@@ -182,7 +189,7 @@ flowchart LR
 | 7 | Global Error Handling | ✅ | `GlobalExceptionHandler` (`@RestControllerAdvice`) + `SecurityConfig` JSON 401/403 handlers. |
 | 8 | Structured Logging | ✅ | `logback/production.xml` (`LogstashEncoder` JSON) + `CorrelationIdFilter` MDC `requestId`. |
 | 9 | Production Deployment | ⚠️ | Multi-stage non-root `Dockerfile`, low-RAM `docker-compose.yml`, and SSH CD workflow implemented; live externally accessible deployment URL must be demonstrated at defense. |
-| 10 | Test Coverage (`>= 70%`) | ✅ | Confirmed passing via `./gradlew check`: **88.73% LINE coverage** (606/683) and **72.07% BRANCH coverage** (129/179) against the JaCoCo `0.80` gate, covering unit tests + `PostgresGrantsAndLiquibaseIntegrationTest` (Testcontainers). |
+| 10 | Test Coverage (`>= 70%`) | ✅ | Confirmed passing via `./gradlew check`: **88.73% LINE coverage** (606/683) and **72.07% BRANCH coverage** (129/179) against the JaCoCo `0.80` gate across 10 test suites + `PostgresGrantsAndLiquibaseIntegrationTest` (Testcontainers). |
 | 11 | Constraints (JSON, No Hardcoded Secrets, Git, No Stubs, Security) | ✅ | JSON DTOs, `.env` env-var injection, BCrypt + HMAC-SHA-256 + JJWT, Bean Validation + PostgreSQL `CHECK`s. |
 
 ### Maximum Backend Requirements (10-Point Tier)

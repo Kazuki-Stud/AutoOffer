@@ -18,7 +18,10 @@ import java.util.regex.Pattern;
 public class AiPostprocessingService {
 
     private static final Pattern UNSAFE_SELECTOR_PATTERN = Pattern.compile(
-            "(javascript:|<\\s*script|https?://|data:)", Pattern.CASE_INSENSITIVE);
+            "(javascript:|vbscript:|data:|blob:|file:|https?://|<\\s*[a-z/!]"
+                    + "|(?:^|[\\s\"'\\[;])on(?:abort|blur|change|click|dblclick|error|focus|input|keydown|keypress|keyup|load|mousedown|mousemove|mouseout|mouseover|mouseup|reset|resize|scroll|select|submit|unload|pointer\\w+|touch\\w+)\\s*="
+                    + "|expression\\s*\\(|url\\s*\\(|@import|-moz-binding|behavior\\s*:|\\\\[0-9a-f]{2,6}|[\\x00-\\x1f\\x7f])",
+            Pattern.CASE_INSENSITIVE);
 
     private static final List<String> TRACKED_TECH_TERMS = List.of(
             "Java", "Python", "TypeScript", "JavaScript", "PostgreSQL", "MySQL", "MongoDB",

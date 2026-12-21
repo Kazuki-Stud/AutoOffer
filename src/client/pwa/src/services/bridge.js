@@ -2,6 +2,7 @@ import { db } from '../../../extension/database/database.js';
 import { newId, nowIso, setSetting } from '../../../extension/database/repository.js';
 import {
     BACKUP_EXCLUDED_TABLES,
+    base64ToBlob,
     isSafeHttpUrl,
     optUuid,
 } from '../utils/helpers.js';
@@ -72,7 +73,7 @@ new Error(
             if (!settled) {
                 settled = true;
                 clearTimeout(timer);
-                reject(new Error(`Failed sending "${action}" to extension: ${err.message}`));
+                reject(new Error(`Failed sending "${action}" to extension: ${err.message}`, { cause: err }));
             }
         }
     });
@@ -295,13 +296,47 @@ export async function saveSingleSetting(key, value, isConnected = false) {
     }
 }
 
-export async function exportLocalBackup() {
+async function binaryToBase64(data) {
+    if (!data) return null;
+    const buf = typeof data.arrayBuffer === 'function'
+        ? await data.arrayBuffer()
+        : (data instanceof ArrayBuffer ? data : (ArrayBuffer.isView(data) ? data.buffer : null));
+    if (!buf) return null;
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 8192) {
+        bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    }
+    return btoa(bin);
+}
+
+export async function buildLocalBackupPayload() {
     const dump = {};
     for (const t of db.tables) {
         if (BACKUP_EXCLUDED_TABLES.has(t.name)) continue;
-        dump[t.name] = await t.toArray();
+        const rows = await t.toArray();
+        if (t.name === 'resumes' || t.name === 'cover_letters') {
+            const encoded = [];
+            for (const r of rows) {
+                if (r.file_data) {
+                    const { file_data, ...rest } = r;
+                    const b64 = await binaryToBase64(file_data);
+                    encoded.push(b64 ? { ...rest, file_data_b64: b64 } : rest);
+                } else {
+                    encoded.push(r);
+                }
+            }
+            dump[t.name] = encoded;
+        } else {
+            dump[t.name] = rows;
+        }
     }
-    const blob = new Blob([JSON.stringify({ exportedAt: nowIso(), schemaVersion: 8, tables: dump }, null, 2)], { type: 'application/json' });
+    return { exportedAt: nowIso(), schemaVersion: 10, tables: dump };
+}
+
+export async function exportLocalBackup() {
+    const payload = await buildLocalBackupPayload();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `autooffer-backup-${nowIso().slice(0, 10)}.json`;
@@ -314,18 +349,31 @@ export async function importLocalBackup(file) {
     try {
         parsed = JSON.parse(await file.text());
     } catch (err) {
-        throw new Error(`Backup file "${file.name}" is not valid JSON: ${err.message}`);
+        throw new Error(`Backup file "${file.name}" is not valid JSON: ${err.message}`, { cause: err });
     }
     if (!parsed || typeof parsed !== 'object' || !parsed.tables || typeof parsed.tables !== 'object') {
         throw new Error(
-        `Backup file "${file.name}" is missing the "tables" object. Export a new backup from Settings & Sync and retry.`
-    );
-}
-await db.transaction('rw', db.tables, async () => {
+            `Backup file "${file.name}" is missing the "tables" object. Export a new backup from Settings & Sync and retry.`
+        );
+    }
+    await db.transaction('rw', db.tables, async () => {
         for (const [name, rows] of Object.entries(parsed.tables)) {
             if (BACKUP_EXCLUDED_TABLES.has(name) || !Array.isArray(rows)) continue;
             const table = db.tables.find((t) => t.name === name);
-            if (table) await table.bulkPut(rows);
+            if (!table) continue;
+            if (name === 'resumes' || name === 'cover_letters') {
+                const restored = rows.map((r) => {
+                    if (r && r.file_data_b64) {
+                        const { file_data_b64, ...rest } = r;
+                        const file_data = base64ToBlob(file_data_b64, rest.mime_type || 'application/octet-stream');
+                        return file_data ? { ...rest, file_data } : rest;
+                    }
+                    return r;
+                });
+                await table.bulkPut(restored);
+            } else {
+                await table.bulkPut(rows);
+            }
         }
-});
+    });
 }

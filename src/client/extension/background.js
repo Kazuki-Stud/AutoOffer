@@ -13,14 +13,17 @@ import {
     deleteResume,
     deleteVacanciesBulk,
     deleteVacancy,
+    deleteCustomAnswer,
     ensureDefaultProfile,
     getCoverLetterForVacancy,
     getMatchResult,
     getOrCreateByName,
     getSetting,
+    getVacancyFormMap,
     hasAiConsent,
     isUrlBlacklisted,
     listAiCallHistory,
+    listCustomAnswers,
     newId,
     nowIso,
     recordAiConsent,
@@ -29,13 +32,16 @@ import {
     saveAiCallHistoryEntry,
     saveCoverLetter,
     saveMatchResult,
+    saveSelectorManual,
     saveVacancy,
+    saveVacancyFormMap,
     setActiveAiConfiguration,
     setApplicationStatus,
     setDefaultProfile,
     setSetting,
     SPEED_PRESET_TIMINGS,
     updateAiHistoryFeedback,
+    upsertCustomAnswer,
 } from './database/repository.js';
 import { seedDatabase } from './database/seed.js';
 import { SETTING_KEYS } from './database/validation.js';
@@ -1217,12 +1223,336 @@ async function ensureDedicatedAutoApplyTab(job, targetUrl, { active = true, time
     return created.id;
 }
 
-async function sendMessageEnsureContent(tabId, message) {
+async function getAccessibleFrames(tabId) {
+    if (!chrome.webNavigation?.getAllFrames) return [{ frameId: 0, url: '' }];
     try {
-        return await sendTabMessage(tabId, message);
+        const frames = await chrome.webNavigation.getAllFrames({ tabId });
+        const valid = (frames || []).filter((f) => f.url && /^https?:\/\//i.test(f.url));
+        return valid.length ? valid : [{ frameId: 0, url: '' }];
     } catch {
-        await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
-        return await sendTabMessage(tabId, message);
+        return [{ frameId: 0, url: '' }];
+    }
+}
+
+async function sendMessageToFrame(tabId, frameId, message) {
+    const send = () => new Promise((resolve, reject) => {
+        chrome.tabs.sendMessage(tabId, message, { frameId }, (response) => {
+            if (chrome.runtime.lastError) {
+                const errMsg = chrome.runtime.lastError.message || '';
+                if (errMsg.includes('back/forward cache') || errMsg.includes('message channel is closed') || errMsg.includes('message port closed')) {
+                    return resolve({ navigated: true, advanced: true, success: true });
+                }
+                return reject(new Error(errMsg));
+            }
+            resolve(response);
+        });
+    });
+
+    try {
+        return await send();
+    } catch {
+        await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, files: ['content.js'] });
+        return await send();
+    }
+}
+
+async function sendMessageEnsureContent(tabId, message) {
+    return sendMessageToFrame(tabId, 0, message);
+}
+
+async function autofillAllFrames(tabId, payload) {
+    const frames = await getAccessibleFrames(tabId);
+    const merged = {
+        success: true,
+        captchaDetected: false,
+        filled: [],
+        actuallyFilled: [],
+        fillMismatches: [],
+        missingRequired: [],
+        unmapped: [],
+        unmappedFields: [],
+        fieldErrors: [],
+        error: null,
+    };
+
+    for (const frame of frames) {
+        try {
+            const res = await sendMessageToFrame(tabId, frame.frameId, payload);
+            if (!res) continue;
+            if (res.captchaDetected) {
+                merged.captchaDetected = true;
+                merged.error = res.error || 'Captcha detected.';
+            }
+            merged.filled.push(...(res.filled || []));
+            merged.actuallyFilled.push(...(res.actuallyFilled || []));
+            merged.fillMismatches.push(...(res.fillMismatches || []));
+            merged.missingRequired.push(...(res.missingRequired || []));
+            merged.unmapped.push(...(res.unmapped || []));
+            for (const uf of res.unmappedFields || []) {
+                merged.unmappedFields.push({ ...uf, frameId: frame.frameId, frameUrl: frame.url });
+            }
+            merged.fieldErrors.push(...(res.fieldErrors || []));
+        } catch {}
+    }
+    return merged;
+}
+
+const PROBE_DUMMY_PDF_B64 = btoa('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF');
+const TRANSIENT_APPLY_URL_RE = /\/(?:preflight-check|auth|login|signin|sso)(?:[/?#]|$)/i;
+
+async function waitForProbeSettle(tabId, timeoutMs = 9000, opts = {}) {
+    for (let hop = 0; hop < 2; hop++) {
+        const res = await sendMessageToFrame(tabId, 0, {
+            action: 'wait_for_probe_ready',
+            timeoutMs,
+            waitForChangeFromUrl: hop === 0 ? (opts.waitForChangeFromUrl || null) : null,
+            previousCtaSelector: hop === 0 ? (opts.previousCtaSelector || null) : null,
+        }).catch(() => null);
+        if (res?.navigated) {
+            await waitForTabNavigationComplete(tabId, timeoutMs).catch(() => {});
+            continue;
+        }
+        return res;
+    }
+    return null;
+}
+
+async function discoverApplyAcrossFrames(tabId) {
+    const frames = await getAccessibleFrames(tabId);
+    let fallbackTarget = null;
+    for (const f of frames) {
+        const res = await sendMessageToFrame(tabId, f.frameId, { action: 'discover_apply_link' }).catch(() => null);
+        if (!res) continue;
+        if (res.hasFormHere) return { ...res, frameId: f.frameId };
+        if (!fallbackTarget && (res.applyUrl || res.clickableSelector)) {
+            fallbackTarget = { ...res, frameId: f.frameId };
+        }
+    }
+    return fallbackTarget;
+}
+
+async function probeVacancyForm(vacancyId, { profileId = null, maxSteps = 8 } = {}) {
+    const vacancy = await db.local_vacancies.get(vacancyId);
+    if (!vacancy) throw new Error('Vacancy not found.');
+
+    const existingMap = await getVacancyFormMap(vacancyId);
+    const canReuseApplyUrl =
+        vacancy.apply_url &&
+        isSafeHttpUrl(vacancy.apply_url) &&
+        !TRANSIENT_APPLY_URL_RE.test(vacancy.apply_url) &&
+        existingMap?.status !== 'blocked';
+    const targetUrl = canReuseApplyUrl ? vacancy.apply_url : vacancy.url;
+    if (!isSafeHttpUrl(targetUrl)) throw new Error('Vacancy lacks a valid http(s) URL.');
+
+    const prof = profileId ? await db.user_profiles.get(profileId) : await ensureDefaultProfile();
+    const customAnswers = await listCustomAnswers(prof.id);
+    const personal = await db.personal_data.where('profile_id').equals(prof.id).first();
+    const probeResumeFile = {
+        fileName: 'probe-cv.pdf',
+        mimeType: 'application/pdf',
+        fileDataB64: PROBE_DUMMY_PDF_B64,
+    };
+
+    const [callerTab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+    let tab = null;
+    let activatedForPreflight = false;
+    try {
+        setBackgroundActivity('running', 'Form Probe', vacancy.full_position_name || 'Inspecting');
+        tab = await chrome.tabs.create({ url: targetUrl, active: false });
+        await waitForTabNavigationComplete(tab.id, 12000);
+        await waitForProbeSettle(tab.id, 9000);
+
+        let resolvedApplyUrl = (await chrome.tabs.get(tab.id).catch(() => null))?.url || targetUrl;
+        let discovery = await discoverApplyAcrossFrames(tab.id);
+        if (discovery && !discovery.hasFormHere) {
+            if (discovery.applyUrl && isSafeHttpUrl(discovery.applyUrl) && discovery.applyUrl !== resolvedApplyUrl) {
+                await waitForTabNavigationComplete(tab.id, 12000, () => chrome.tabs.update(tab.id, { url: discovery.applyUrl })).catch(() => {});
+                await waitForProbeSettle(tab.id, 9000);
+                resolvedApplyUrl = (await chrome.tabs.get(tab.id).catch(() => null))?.url || discovery.applyUrl;
+            } else if (discovery.clickableSelector) {
+                const beforeUrl = resolvedApplyUrl;
+                const clickRes = await sendMessageToFrame(tab.id, discovery.frameId ?? 0, {
+                    action: 'click_wizard_next',
+                    nextButtonSelector: discovery.clickableSelector,
+                    timeoutMs: 8000,
+                }).catch(() => null);
+                if (clickRes?.navigated) {
+                    await waitForTabNavigationComplete(tab.id, 10000).catch(() => {});
+                }
+                await waitForProbeSettle(tab.id, 9000, {
+                    waitForChangeFromUrl: beforeUrl,
+                    previousCtaSelector: discovery.clickableSelector,
+                });
+                resolvedApplyUrl = (await chrome.tabs.get(tab.id).catch(() => null))?.url || resolvedApplyUrl;
+
+                if (TRANSIENT_APPLY_URL_RE.test(resolvedApplyUrl) && !activatedForPreflight) {
+                    activatedForPreflight = true;
+                    await focusTabAndWindow(tab);
+                    await sleep(300);
+                    discovery = await discoverApplyAcrossFrames(tab.id);
+                    if (discovery && !discovery.hasFormHere && discovery.clickableSelector) {
+                        const retryClick = await sendMessageToFrame(tab.id, discovery.frameId ?? 0, {
+                            action: 'click_wizard_next',
+                            nextButtonSelector: discovery.clickableSelector,
+                            timeoutMs: 8000,
+                        }).catch(() => null);
+                        if (retryClick?.navigated) {
+                            await waitForTabNavigationComplete(tab.id, 10000).catch(() => {});
+                        }
+                        await waitForProbeSettle(tab.id, 9000, {
+                            waitForChangeFromUrl: resolvedApplyUrl,
+                            previousCtaSelector: discovery.clickableSelector,
+                        });
+                        resolvedApplyUrl = (await chrome.tabs.get(tab.id).catch(() => null))?.url || resolvedApplyUrl;
+                    }
+                }
+            }
+        }
+
+        const steps = [];
+        const seenSignatures = new Set();
+        let stoppedReason = 'max_steps';
+        let finalStatus = 'partial';
+
+        for (let step = 1; step <= Math.max(1, Math.min(maxSteps, 12)); step++) {
+            resolvedApplyUrl = (await chrome.tabs.get(tab.id).catch(() => null))?.url || resolvedApplyUrl;
+            const frames = await getAccessibleFrames(tab.id);
+            const stepFields = [];
+            let stepCaptcha = false;
+            let stepLogin = false;
+            let nextCandidate = null;
+            let hasTerminalSubmit = false;
+            let crossOriginIframeCount = 0;
+            let pageTitle = '';
+            const sigParts = [];
+
+            for (const f of frames) {
+                const res = await sendMessageToFrame(tab.id, f.frameId, {
+                    action: 'inspect_and_probe_step',
+                    fillForNext: true,
+                    customAnswers,
+                    profile: personal || {},
+                    probeResumeFile,
+                }).catch(() => null);
+                if (!res) continue;
+
+                sigParts.push(`${f.frameId}:${res.domSignature}`);
+                if (!pageTitle && res.pageTitle) pageTitle = res.pageTitle;
+                if (res.crossOriginIframeCount) crossOriginIframeCount += res.crossOriginIframeCount;
+                if (res.captchaDetected) stepCaptcha = true;
+                if (res.loginRequired) stepLogin = true;
+                if (res.hasTerminalSubmit) hasTerminalSubmit = true;
+                if (res.hasNextButton && !nextCandidate) {
+                    nextCandidate = { frameId: f.frameId, selector: res.nextButtonSelector };
+                }
+                for (const fld of res.fields || []) {
+                    stepFields.push({ ...fld, frameId: f.frameId, frameUrl: f.url });
+                }
+            }
+
+            const sig = sigParts.join('||');
+            if (seenSignatures.has(sig)) {
+                stoppedReason = 'loop_detected';
+                finalStatus = steps.length ? 'partial' : 'blocked';
+                break;
+            }
+            seenSignatures.add(sig);
+
+            let stepNote = null;
+            if (!stepFields.length) {
+                if (stepLogin) {
+                    stepNote = `Sign-in required (${pageTitle || 'auth wall'}). Log into this job board in Chrome and re-probe.`;
+                } else if (stepCaptcha) {
+                    stepNote = `Verification/Captcha challenge blocked inspection (${pageTitle || 'captcha'}).`;
+                } else if (crossOriginIframeCount > 0) {
+                    stepNote = `Detected ${crossOriginIframeCount} embedded iframe(s) without exposed form fields.`;
+                } else if (TRANSIENT_APPLY_URL_RE.test(resolvedApplyUrl)) {
+                    stepNote = `Preflight route did not advance to a form (${pageTitle || 'preflight-check'}). Re-probe from the posting page while signed in.`;
+                }
+            }
+
+            steps.push({
+                stepIndex: step,
+                pageUrl: resolvedApplyUrl,
+                note: stepNote,
+                fields: stepFields,
+                hasNextButton: Boolean(nextCandidate),
+                hasTerminalSubmit,
+            });
+
+            if (stepCaptcha) {
+                stoppedReason = 'captcha';
+                finalStatus = 'partial';
+                break;
+            }
+            if (stepLogin) {
+                stoppedReason = 'login_required';
+                finalStatus = 'blocked';
+                break;
+            }
+            if (hasTerminalSubmit && !nextCandidate) {
+                stoppedReason = 'reached_submit';
+                finalStatus = 'complete';
+                break;
+            }
+            if (!nextCandidate) {
+                stoppedReason = stepFields.length ? 'no_next_button' : 'no_form_found';
+                finalStatus = stepFields.length ? 'partial' : 'blocked';
+                break;
+            }
+
+            const adv = await sendMessageToFrame(tab.id, nextCandidate.frameId, {
+                action: 'click_wizard_next',
+                nextButtonSelector: nextCandidate.selector,
+                timeoutMs: 10000,
+            }).catch(() => null);
+            if ((!adv?.clicked && !adv?.navigated) || adv?.blockedSubmit) {
+                stoppedReason = adv?.blockedSubmit ? 'reached_submit' : 'next_failed';
+                finalStatus = adv?.blockedSubmit ? 'complete' : 'partial';
+                break;
+            }
+            if (adv?.navigated) {
+                await waitForTabNavigationComplete(tab.id, 10000).catch(() => {});
+            }
+            await waitForProbeSettle(tab.id, 6000, {
+                waitForChangeFromUrl: adv?.previousUrl || resolvedApplyUrl,
+                previousCtaSelector: nextCandidate.selector,
+            });
+        }
+
+        if (
+            finalStatus !== 'blocked' &&
+            resolvedApplyUrl &&
+            isSafeHttpUrl(resolvedApplyUrl) &&
+            !TRANSIENT_APPLY_URL_RE.test(resolvedApplyUrl) &&
+            resolvedApplyUrl !== vacancy.url
+        ) {
+            const applyHost = new URL(resolvedApplyUrl).hostname.replace(/^www\./, '').toLowerCase();
+            await db.local_vacancies.update(vacancy.id, {
+                apply_url: resolvedApplyUrl,
+                apply_host: applyHost,
+                updated_at: nowIso(),
+            });
+        }
+
+        const savedMap = await saveVacancyFormMap({
+            vacancy_id: vacancy.id,
+            apply_url: resolvedApplyUrl,
+            status: finalStatus,
+            total_steps: steps.length,
+            steps,
+            stopped_reason: stoppedReason,
+        });
+        await notifyPwaTabsDataUpdated({ reason: 'form_map_updated' });
+        return savedMap;
+    } finally {
+        if (tab?.id) chrome.tabs.remove(tab.id).catch(() => {});
+        if (activatedForPreflight && callerTab?.id) {
+            await chrome.tabs.update(callerTab.id, { active: true }).catch(() => {});
+        }
+        if (!activeAutomationSession && activeAutoApplyQueues.size === 0) {
+            setBackgroundActivity('idle', 'Idle', '');
+        }
     }
 }
 
@@ -1366,13 +1696,26 @@ async function runAutoApplyQueue(jobId) {
 
                 if (ctrl.paused || ctrl.cancelled) break;
 
+                const formMap = await getVacancyFormMap(vacancyId);
+                const customAnswers = await listCustomAnswers(job.profile_id);
+                const startUrl = formMap?.apply_url || vacancy.apply_url || vacancy.url;
+
                 await setStep('navigation');
                 const shouldActivate = job.submission_mode === 'step_through';
                 const freshJob = await db.autoapply_jobs.get(jobId);
-                const tabId = await ensureDedicatedAutoApplyTab(freshJob, vacancy.url, {
+                const tabId = await ensureDedicatedAutoApplyTab(freshJob, startUrl, {
                     active: shouldActivate,
                     timeoutMs: timings.pageTimeoutMs,
                 });
+
+                if (!formMap) {
+                    const discovery = await sendMessageToFrame(tabId, 0, { action: 'discover_apply_link' }).catch(() => null);
+                    if (discovery && !discovery.hasFormHere && discovery.applyUrl && isSafeHttpUrl(discovery.applyUrl)) {
+                        await waitForTabNavigationComplete(tabId, timings.pageTimeoutMs, () => chrome.tabs.update(tabId, { url: discovery.applyUrl }));
+                        const applyHost = new URL(discovery.applyUrl).hostname.replace(/^www\./, '').toLowerCase();
+                        await db.local_vacancies.update(vacancyId, { apply_url: discovery.applyUrl, apply_host: applyHost, updated_at: nowIso() });
+                    }
+                }
 
                 const context = {
                     profile_id: job.profile_id,
@@ -1384,24 +1727,22 @@ async function runAutoApplyQueue(jobId) {
                 pendingAutofillContexts.set(tabId, context);
 
                 await setStep('form_wait');
-                const selectors = await getFormSelectorsForUrl(vacancy.url);
+                const selectors = await getFormSelectorsForUrl(startUrl);
                 const waitRes = await sendMessageEnsureContent(tabId, {
                     action: 'wait_for_application_form',
                     selectors,
                     timeoutMs: timings.pageTimeoutMs,
                 });
 
-                if (waitRes?.captchaDetected) {
-                    if (job.submission_mode === 'auto_when_clean') {
-                        await updateAutoApplyItem(jobId, vacancyId, {
-                            status: 'needs_attention',
-                            current_step: 'captcha',
-                            failed_step: 'captcha',
-                            attention_reason: 'captcha',
-                            error: 'Captcha detected before autofill.',
-                        });
-                        continue;
-                    }
+                if (waitRes?.captchaDetected && job.submission_mode === 'auto_when_clean') {
+                    await updateAutoApplyItem(jobId, vacancyId, {
+                        status: 'needs_attention',
+                        current_step: 'captcha',
+                        failed_step: 'captcha',
+                        attention_reason: 'captcha',
+                        error: 'Captcha detected before autofill.',
+                    });
+                    continue;
                 }
 
                 if (ctrl.paused || ctrl.cancelled) break;
@@ -1431,18 +1772,79 @@ async function runAutoApplyQueue(jobId) {
                     telegram: personalData?.telegram ?? '',
                 };
 
-                const fillRes = await sendMessageEnsureContent(tabId, {
-                    action: 'autofill_application_form',
-                    profile: mergedProfile,
-                    coverLetter: coverLetterRow?.plain_text || '',
-                    resumeFile,
-                    selectors,
-                    submissionMode: job.submission_mode === 'step_through' ? 'step_through' : 'auto_when_clean',
-                    fieldFillScope: job.field_fill_scope || 'all_possible',
-                    timings,
-                    context,
-                    queueMeta: { jobId, vacancyId, itemIndex: idx, totalItems },
-                });
+                const maxSteps = Math.max(1, formMap?.total_steps || 1);
+                let fillRes = null;
+                let terminalFrameId = 0;
+
+                for (let stepNum = 1; stepNum <= Math.min(maxSteps, 8); stepNum++) {
+                    const isFinalPlanned = stepNum >= maxSteps;
+                    const stepMode = (isFinalPlanned && job.submission_mode === 'step_through')
+                        ? 'step_through'
+                        : 'auto_when_clean';
+
+                    fillRes = await autofillAllFrames(tabId, {
+                        action: 'autofill_application_form',
+                        profile: mergedProfile,
+                        coverLetter: coverLetterRow?.plain_text || '',
+                        resumeFile,
+                        selectors,
+                        customAnswers,
+                        submissionMode: stepMode,
+                        fieldFillScope: job.field_fill_scope || 'all_possible',
+                        timings,
+                        context,
+                        queueMeta: { jobId, vacancyId, itemIndex: idx, totalItems },
+                    });
+
+                    const frames = await getAccessibleFrames(tabId);
+                    let nextFrame = null;
+                    let foundTerminal = false;
+                    for (const f of frames) {
+                        const btns = await sendMessageToFrame(tabId, f.frameId, { action: 'find_action_buttons' }).catch(() => null);
+                        if (btns?.hasTerminalSubmit) {
+                            foundTerminal = true;
+                            terminalFrameId = f.frameId;
+                        }
+                        if (btns?.hasNextButton && !nextFrame) {
+                            nextFrame = { frameId: f.frameId, selector: btns.nextButtonSelector };
+                        }
+                    }
+
+                    const hasStepErrors = Boolean(
+                        fillRes.captchaDetected ||
+                        (fillRes.fillMismatches || []).length > 0 ||
+                        (fillRes.missingRequired || []).length > 0
+                    );
+
+                    if (nextFrame && !foundTerminal && !hasStepErrors && stepNum < 8) {
+                        const adv = await sendMessageToFrame(tabId, nextFrame.frameId, {
+                            action: 'click_wizard_next',
+                            nextButtonSelector: nextFrame.selector,
+                            timeoutMs: timings.pageTimeoutMs,
+                        }).catch(() => null);
+                        if (adv?.clicked) {
+                            await sleep(Math.max(350, timings.nextVacancyDelayMs || 350));
+                            continue;
+                        }
+                    }
+
+                    if (job.submission_mode === 'step_through' && stepMode !== 'step_through') {
+                        await sendMessageToFrame(tabId, 0, {
+                            action: 'autofill_application_form',
+                            profile: mergedProfile,
+                            coverLetter: coverLetterRow?.plain_text || '',
+                            resumeFile,
+                            selectors,
+                            customAnswers,
+                            submissionMode: 'step_through',
+                            fieldFillScope: job.field_fill_scope || 'all_possible',
+                            timings,
+                            context,
+                            queueMeta: { jobId, vacancyId, itemIndex: idx, totalItems },
+                        }).catch(() => {});
+                    }
+                    break;
+                }
 
                 await setStep('verify_fill', {
                     actually_filled: fillRes?.actuallyFilled || fillRes?.filled || [],
@@ -1496,6 +1898,19 @@ async function runAutoApplyQueue(jobId) {
                     } catch {}
 
                     const decision = await waitForQueueAction(jobId);
+                    if (decision === 'retry') {
+                        await updateAutoApplyItem(jobId, vacancyId, {
+                            status: 'pending',
+                            current_step: null,
+                            failed_step: null,
+                            attention_reason: null,
+                            error: null,
+                            missing_required: [],
+                            unmapped_fields: [],
+                        });
+                        idx--;
+                        continue;
+                    }
                     if (decision === 'pause' || ctrl.paused) {
                         await db.autoapply_jobs.update(jobId, { status: 'paused', updated_at: nowIso() });
                         break;
@@ -1533,7 +1948,7 @@ async function runAutoApplyQueue(jobId) {
 
                         let submitRes = null;
                         try {
-                            submitRes = await sendMessageEnsureContent(tabId, {
+                            submitRes = await sendMessageToFrame(tabId, terminalFrameId, {
                                 action: 'submit_application_form',
                                 selectors,
                                 timeoutMs: timings.pageTimeoutMs,
@@ -1713,23 +2128,19 @@ async function prepareApplicationAutofill(req) {
     }
 
     const selectors = await getFormSelectorsForUrl(vacancyUrl);
+    const customAnswers = await listCustomAnswers(profileId);
     const payload = {
         action: 'autofill_application_form',
         profile: mergedProfile,
         coverLetter: req.coverLetter || '',
         resumeFile,
         selectors,
+        customAnswers,
         submissionMode: mode,
         context,
     };
 
-    let res;
-    try {
-        res = await sendTabMessage(tab.id, payload);
-    } catch {
-        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
-        res = await sendTabMessage(tab.id, payload);
-    }
+    const res = await autofillAllFrames(tab.id, payload);
 
     if (res?.captchaDetected) {
         await focusTabAndWindow(tab);
@@ -2656,21 +3067,36 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
             const { jobId, vacancyId, mode } = request;
             const job = await db.autoapply_jobs.get(jobId);
             if (!job) throw new Error('AutoApply job not found.');
+            const ctrl = activeAutoApplyQueues.get(jobId);
             if (mode === 'skip') {
-                await updateAutoApplyItem(jobId, vacancyId, {
-                    status: 'skipped',
-                    error: 'Skipped manually from dashboard.',
-                });
+                if (ctrl?.waitingResolve) {
+                    const r = ctrl.waitingResolve;
+                    ctrl.waitingResolve = null;
+                    r('skip');
+                } else {
+                    await updateAutoApplyItem(jobId, vacancyId, {
+                        status: 'skipped',
+                        error: 'Skipped manually from dashboard.',
+                    });
+                }
             } else {
-                await updateAutoApplyItem(jobId, vacancyId, {
-                    status: 'pending',
-                    current_step: null,
-                    failed_step: null,
-                    attention_reason: null,
-                    error: null,
-                });
-                if (request.runImmediately) {
-                    runAutoApplyQueue(jobId).catch(console.error);
+                if (ctrl?.waitingResolve) {
+                    const r = ctrl.waitingResolve;
+                    ctrl.waitingResolve = null;
+                    r('retry');
+                } else {
+                    await updateAutoApplyItem(jobId, vacancyId, {
+                        status: 'pending',
+                        current_step: null,
+                        failed_step: null,
+                        attention_reason: null,
+                        error: null,
+                        missing_required: [],
+                        unmapped_fields: [],
+                    });
+                    if (request.runImmediately) {
+                        runAutoApplyQueue(jobId).catch(console.error);
+                    }
                 }
             }
             sendResponse({ status: 'success', data: await db.autoapply_jobs.get(jobId) });
@@ -2687,7 +3113,12 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
                 const firstPlat = await db.platforms_dict.toCollection().first();
                 platform = firstPlat;
             }
-            const elType = await db.selector_element_types_dict.where('code').equals(elementCode).first();
+            let elType = await db.selector_element_types_dict.where('code').equals(elementCode).first();
+            if (!elType && elementCode === 'form_full_name') {
+                const createdId = newId();
+                await db.selector_element_types_dict.add({ id: createdId, code: 'form_full_name', name: 'Form: full name' });
+                elType = await db.selector_element_types_dict.get(createdId);
+            }
             if (!platform || !elType) throw new Error('Platform or element type not found.');
             await saveSpecificSelector(platform.id, hostname, elType.id, selectorString, 'manual');
             sendResponse({ status: 'success', data: { hostname, elementCode, selectorString } });
@@ -2884,6 +3315,137 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
         calculateStorageWeight()
             .then((w) => sendResponse({ status: 'success', data: w }))
             .catch((err) => sendResponse({ status: 'error', message: err.message }));
+        return true;
+    }
+
+    if (request.action === 'get_selectors') {
+        Promise.all([
+            db.selectors.toArray(),
+            db.selector_tasks_dict.toArray(),
+            db.selector_element_types_dict.toArray(),
+        ])
+            .then(([selectors, tasks, elementTypes]) =>
+                sendResponse({ status: 'success', data: { selectors, tasks, elementTypes } })
+            )
+            .catch((err) => sendResponse({ status: 'error', message: err.message }));
+        return true;
+    }
+
+    if (request.action === 'save_selector') {
+        (async () => {
+            let saved;
+            if (request.id) {
+                saved = await saveSelectorManual(request.id, request.selectorString);
+            } else {
+                const taskId = request.taskId || taskForElementType(request.elementTypeId);
+                await saveSpecificSelector(
+                    request.platformId,
+                    request.urlPattern || null,
+                    request.elementTypeId,
+                    request.selectorString,
+                    'manual'
+                );
+                saved = (await db.selectors.where('[platform_id+task_id+element_type_id]')
+                    .equals([request.platformId, taskId, request.elementTypeId]).toArray())
+                    .find((s) => (s.url_pattern ?? null) === (request.urlPattern || null));
+            }
+            await notifyPwaTabsDataUpdated({ reason: 'selectors_updated' });
+            sendResponse({ status: 'success', data: saved });
+        })().catch((err) => sendResponse({ status: 'error', message: err.message }));
+        return true;
+    }
+
+    if (request.action === 'rollback_selector') {
+        rollbackSelector(request.id)
+            .then(async (ok) => {
+                await notifyPwaTabsDataUpdated({ reason: 'selectors_updated' });
+                sendResponse({ status: 'success', data: { rolledBack: ok } });
+            })
+            .catch((err) => sendResponse({ status: 'error', message: err.message }));
+        return true;
+    }
+
+    if (request.action === 'share_selector') {
+        (async () => {
+            const row = await db.selectors.get(request.id);
+            if (!row || !row.selector_string?.trim()) {
+                throw new Error('Selector not found or empty.');
+            }
+            const res = await submitSelectorProposal({
+                platformId: row.platform_id,
+                taskId: row.task_id,
+                elementTypeId: row.element_type_id,
+                urlPattern: row.url_pattern || null,
+                kind: row.selector_kind || 'css',
+                selectorString: row.selector_string,
+            });
+            sendResponse({ status: 'success', data: res });
+        })().catch((err) => sendResponse({ status: 'error', message: err.message }));
+        return true;
+    }
+
+    if (request.action === 'get_form_map') {
+        getVacancyFormMap(request.vacancyId)
+            .then((row) => sendResponse({ status: 'success', data: row || null }))
+            .catch((err) => sendResponse({ status: 'error', message: err.message }));
+        return true;
+    }
+
+    if (request.action === 'save_form_map') {
+        saveVacancyFormMap(request.formMap || {})
+            .then((saved) => sendResponse({ status: 'success', data: saved }))
+            .catch((err) => sendResponse({ status: 'error', message: err.message }));
+        return true;
+    }
+
+    if (request.action === 'get_custom_answers') {
+        listCustomAnswers(request.profileId || null)
+            .then((rows) => sendResponse({ status: 'success', data: rows }))
+            .catch((err) => sendResponse({ status: 'error', message: err.message }));
+        return true;
+    }
+
+    if (request.action === 'save_custom_answer') {
+        upsertCustomAnswer(request.customAnswer || {})
+            .then((saved) => sendResponse({ status: 'success', data: saved }))
+            .catch((err) => sendResponse({ status: 'error', message: err.message }));
+        return true;
+    }
+
+    if (request.action === 'delete_custom_answer') {
+        deleteCustomAnswer(request.id)
+            .then(() => sendResponse({ status: 'success' }))
+            .catch((err) => sendResponse({ status: 'error', message: err.message }));
+        return true;
+    }
+
+    if (request.action === 'probe_vacancy_form') {
+        probeVacancyForm(request.vacancyId, {
+            profileId: request.profileId || null,
+            maxSteps: request.maxSteps || 8,
+        })
+            .then((savedMap) => sendResponse({ status: 'success', data: savedMap }))
+            .catch((err) => sendResponse({ status: 'error', message: err.message }));
+        return true;
+    }
+
+    if (request.action === 'bulk_probe_forms') {
+        (async () => {
+            const ids = [...new Set((request.vacancyIds || []).filter(Boolean))];
+            const results = [];
+            for (const vid of ids) {
+                try {
+                    const map = await probeVacancyForm(vid, {
+                        profileId: request.profileId || null,
+                        maxSteps: request.maxSteps || 8,
+                    });
+                    results.push({ vacancyId: vid, status: map.status, totalSteps: map.total_steps, stoppedReason: map.stopped_reason });
+                } catch (err) {
+                    results.push({ vacancyId: vid, status: 'error', error: err.message });
+                }
+            }
+            sendResponse({ status: 'success', data: results });
+        })().catch((err) => sendResponse({ status: 'error', message: err.message }));
         return true;
     }
 

@@ -529,3 +529,108 @@ export async function updateAiHistoryFeedback(id, rating) {
 export async function clearAiCallHistory() {
   await db.ai_call_history.clear();
 }
+
+// ---- selectors (manual update) ---------------------------------------------
+export async function saveSelectorManual(id, selectorString) {
+  const existing = await db.selectors.get(id);
+  if (!existing) throw new Error('Selector not found');
+  const trimmed = String(selectorString || '').trim();
+  if (!trimmed) throw new Error('Selector string must not be empty');
+  const kind = /^\s*(\/|\(|\.\/)/.test(trimmed) ? 'xpath' : 'css';
+  await db.selectors.update(id, {
+    previous_selector_string: existing.selector_string,
+    previous_version: existing.version,
+    selector_string: trimmed,
+    selector_kind: kind,
+    version: (existing.version ?? 1) + 1,
+    source: 'manual',
+    is_active: 1,
+    updated_at: nowIso(),
+  });
+  return db.selectors.get(id);
+}
+
+// ---- vacancy form maps & custom answers (Phase 1 foundation) ---------------
+export async function saveVacancyFormMap({
+  vacancy_id,
+  apply_url,
+  apply_host = null,
+  status = 'complete',
+  total_steps = 0,
+  steps = [],
+  stopped_reason = null,
+}) {
+  const ts = nowIso();
+  let host = apply_host;
+  if (!host && apply_url) {
+    try { host = new URL(apply_url).hostname.replace(/^www\./, '').toLowerCase(); } catch {}
+  }
+  const existing = await db.vacancy_form_maps.where('vacancy_id').equals(vacancy_id).first();
+  const record = {
+    id: existing?.id || newId(),
+    vacancy_id,
+    apply_url,
+    apply_host: host || 'unknown',
+    status,
+    total_steps: Number.isInteger(total_steps) ? total_steps : (Array.isArray(steps) ? steps.length : 0),
+    steps_json: typeof steps === 'string' ? steps : JSON.stringify(steps || []),
+    stopped_reason: stopped_reason || null,
+    probed_at: ts,
+    updated_at: ts,
+  };
+  await db.vacancy_form_maps.put(record);
+  return record;
+}
+
+export async function getVacancyFormMap(vacancyId) {
+  return db.vacancy_form_maps.where('vacancy_id').equals(vacancyId).first();
+}
+
+export function normalizeQuestionKey(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0400-\u04FF]+/g, ' ')
+    .trim()
+    .slice(0, 255);
+}
+
+export async function upsertCustomAnswer({
+  id = null,
+  profile_id,
+  question_pattern,
+  field_type = 'text',
+  answer_value,
+}) {
+  const ts = nowIso();
+  const pattern = String(question_pattern || '').trim().slice(0, 500);
+  const normalized_key = normalizeQuestionKey(pattern);
+  if (!normalized_key) throw new Error('Question pattern is required');
+
+  const existing = id
+    ? await db.custom_answers.get(id)
+    : await db.custom_answers.where('[profile_id+normalized_key]').equals([profile_id, normalized_key]).first();
+
+  const record = {
+    id: existing?.id || newId(),
+    profile_id,
+    question_pattern: pattern,
+    normalized_key,
+    field_type,
+    answer_value: String(answer_value ?? '').trim(),
+    updated_at: ts,
+  };
+  await db.custom_answers.put(record);
+  return record;
+}
+
+export async function listCustomAnswers(profileId = null) {
+  const rows = profileId
+    ? await db.custom_answers.where('profile_id').equals(profileId).toArray()
+    : await db.custom_answers.toArray();
+  rows.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+  return rows;
+}
+
+export async function deleteCustomAnswer(id) {
+  await db.custom_answers.delete(id);
+}

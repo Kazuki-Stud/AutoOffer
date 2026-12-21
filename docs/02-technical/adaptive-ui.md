@@ -10,7 +10,7 @@ We implemented a responsive CSS design token architecture (`src/client/pwa/src/s
 - **One-Hand Mobile Navigation & Keyboard Safety:** On `<= 680px`, `.pwa-nav` docks to a fixed bottom tab bar with SVG icons (`env(safe-area-inset-bottom)` aware), hides automatically when `visualViewport` detects an open soft keyboard (`ao-keyboard-open`), modals use `max-height: 90dvh`, and focused inputs auto-scroll into view.
 - **Touch Target Enforcement (`>= 44px`):** Under `@media (pointer: coarse), (max-width: 768px), (max-height: 500px) and (orientation: landscape)`, buttons, navigation links, inputs, selects, theme toggle, modal/toast close buttons, vacancy links, and checkbox tap rows enforce `min-height: 44px` (and `22px` checkboxes).
 - **Theming, Contrast & Display Customization:** Light and dark CSS custom property palettes (`--text-muted`, `--text-secondary`, `.tag-status`, `.hub-badge`, `.skill-chip-sm`, `.clear-button:hover`, and light-theme `.skill-chip.missing` tuned for `>= 4.5:1` contrast), scalable SVG icons/charts, and user-selectable theme, text scale (`100%` / `110%` / `120%`), and layout density (`comfortable` / `compact`).
-- **Automated Viewport & Touch Verification:** Playwright E2E tests (`src/client/pwa/e2e/pwa.spec.js`) assert zero horizontal overflow across 9 route viewports (`240px`, `280px`, `360px`, `780×360`, `768px`, `1280px`, `1920px`, `2560px`, `3840px`) plus modal overflow and close-target checks (`VacancyModal`, `ReviewApplyModal`, `AiConsentModal`) at `240px`, `280px`, `360px`, and `780×360`, verify `>= 44px` touch targets, and export screenshots to `docs/02-technical/assets/screenshots/`.
+- **Automated Viewport & Touch Verification:** Playwright E2E tests (`src/client/pwa/e2e/pwa.spec.js`) assert zero horizontal overflow across all 8 main navigation routes (plus `VacancyDetailPage` and `ReviewApplyPage`) on 9 viewports (`240px`, `280px`, `360px`, `780×360`, `768px`, `1280px`, `1920px`, `2560px`, `3840px`), verify `AiConsentModal` overflow and close-target sizing at `240px`, `280px`, `360px`, and `780×360`, enforce `>= 44px` touch targets, and export screenshots to `docs/02-technical/assets/screenshots/`.
 
 ## Alternatives Considered
 
@@ -23,7 +23,7 @@ We implemented a responsive CSS design token architecture (`src/client/pwa/src/s
 ## Consequences
 
 **Positive:**
-- Zero horizontal overflow verified via Playwright across all 5 routes and 9 viewports.
+- Zero horizontal overflow verified via Playwright across all 8 main navigation routes, detail/apply pages, and 9 viewports.
 - Touch targets on mobile, rotated landscape phones, and tablets meet the `44px` minimum ergonomics requirement.
 - Users can customize color scheme (Dark/Light), interface scale (`100%`/`110%`/`120%`), and layout density (`comfortable`/`compact`).
 
@@ -53,7 +53,7 @@ We implemented a responsive CSS design token architecture (`src/client/pwa/src/s
 |---|---|---|---|
 | 1 | Support 3+ device types (foldable, mobile, tablet, desktop, ultrawide/2K/4K, smartwatch) + zoom & orientation | ✅ | Viewport meta in `index.html`; breakpoints in `src/styles/main.css`; verified across 9 viewports in `e2e/pwa.spec.js` |
 | 2 | Automatic device detection (density, orientation, aspect ratio) & Design System tokens | ✅ | `src/composables/useDeviceInfo.js` sets `data-device`, `data-orientation`, `data-touch`; CSS design tokens in `src/styles/main.css` |
-| 3 | Relative units & responsive grid with no overlapping/overflow | ✅ | `rem`/`%`/`fr`/`dvh` units; `min-width: 0` flex/grid rules; `scrollWidth <= innerWidth` asserted across all 5 routes |
+| 3 | Relative units & responsive grid with no overlapping/overflow | ✅ | `rem`/`%`/`fr`/`dvh` units; `min-width: 0` flex/grid rules; `scrollWidth <= innerWidth` asserted across all 10 routes |
 | 4 | One-hand mobile bottom tab bar + persistent desktop navigation | ✅ | `AppHeader.vue` + `main.css` dock `.pwa-nav` to a bottom tab bar with SVG icons on `<= 680px` |
 | 5 | Keyboard-safe UI (not covered by virtual keyboard) | ✅ | `90dvh` modals, `visualViewport` keyboard detection hiding bottom nav (`ao-keyboard-open`), and `focusin` auto-scroll |
 | 6 | Touch interactive elements ≥ 44px | ✅ | Enforced on buttons, links, inputs, selects, modal/toast close, theme toggle & verified across routes and modals in `e2e/pwa.spec.js` |
@@ -61,13 +61,13 @@ We implemented a responsive CSS design token architecture (`src/client/pwa/src/s
 | 8 | User-customizable display settings (scale, layout density & color scheme) | ✅ | `SettingsPage.vue` (`#display-theme`, `#display-scale`, `#display-density`) + `useAppStore` |
 | 9 | WCAG 2.1 AA contrast (`>= 4.5:1`), `:focus-visible`, skip link & reduced motion | ✅ | Dark/light contrast tokens (`.hub-badge`, `.skill-chip-sm`, `.clear-button:hover`, light `.skill-chip.missing`), sequential heading order (`<h2 class="sr-only">Vacancies</h2>`), `:focus-visible`, `<a class="skip-link">`, single `<main>` landmark, keyboard modal Escape/focus & native button triggers (**100 Accessibility** in Lighthouse) |
 | 10 | 3-device rendered screenshots (360px, 768px, 1280px) | ✅ | Auto-generated by `e2e/pwa.spec.js` into `docs/02-technical/assets/screenshots/` |
-| 11 | Interactive Figma / Adobe XD / PDF mockups (3 variants + component states) | ❌ | External design deliverable — attach Figma link or PDF export when submitting |
+| 11 | Interactive Figma / Adobe XD / PDF mockups (3 variants + component states) | ⚠️ | `scripts/generate-adaptive-pdf.mjs` generates the 7-page `docs/02-technical/assets/AutoOffer-Adaptive-UI-Mockups.pdf` (3 device variants, WCAG tokens, component states, live screenshots); external interactive Figma link submitted separately |
 
 ## Known Limitations
 
 | Limitation | Impact | Potential Solution |
 |---|---|---|
-| Figma / PDF mockups are external to the Git repository | Required by Adaptive UI submission checklist | Export 3-device Figma mockups (with component states) as PDF/link alongside submission |
+| Generated PDF mockups are gitignored (`AutoOffer-Adaptive-UI-Mockups.pdf`) and interactive Figma prototypes are external | Must generate/attach PDF or Figma link when submitting | Run `node scripts/generate-adaptive-pdf.mjs` to output the 7-page PDF alongside the external Figma link |
 
 ## References
 - [W3C WCAG 2.1 Contrast Guidelines](https://www.w3.org/TR/WCAG21/)
