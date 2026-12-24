@@ -222,18 +222,24 @@ public class AiTaskController {
                 taskFactory.get().run(emitter);
                 emitter.complete();
             } catch (Exception ex) {
-                sendSseEvent(emitter, "error", Map.of("message", ex.getMessage() != null ? ex.getMessage() : "AI streaming error"));
-                emitter.completeWithError(ex);
+                boolean sent = sendSseEvent(emitter, "error",
+                        Map.of("message", ex.getMessage() != null ? ex.getMessage() : "AI streaming error"));
+                if (sent) {
+                    emitter.complete();
+                } else {
+                    emitter.completeWithError(ex);
+                }
             }
         });
         return emitter;
     }
 
-    private static void sendSseEvent(SseEmitter emitter, String name, Object data) {
+    private static boolean sendSseEvent(SseEmitter emitter, String name, Object data) {
         try {
             emitter.send(SseEmitter.event().name(name).data(data));
+            return true;
         } catch (IOException ignored) {
-            // Client closed SSE stream
+            return false;
         }
     }
 

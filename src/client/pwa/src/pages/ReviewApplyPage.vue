@@ -2040,7 +2040,14 @@ async function runCvTailoring() {
         let modelUsed = 'local-cosine';
         let backendMeta = null;
 
-        const effectiveStrategy = Array.from(selectedTailorActions.value).join(',') || cvStrategy.value;
+        const chosenActions = Array.from(selectedTailorActions.value);
+        let backendStrategy = 'add_same_skill_bullets';
+        if (chosenActions.includes('conservative')) backendStrategy = 'conservative';
+        else if (chosenActions.includes('assertive')) backendStrategy = 'assertive';
+        else if (selectedMissingSkills.value.size > 0 && !chosenActions.includes('add_same_skill_bullets')) backendStrategy = 'bridge_missing_skills';
+        else if (chosenActions.includes('add_summary') || chosenActions.includes('add_skills_section')) backendStrategy = 'summary_and_keywords';
+
+        const effectiveStrategy = chosenActions.join(',') || cvStrategy.value;
         const docLang = detectTextLanguage(sanitizedBaseResume);
         const requestedAddedSkills = Array.from(selectedMissingSkills.value);
         const resumeContext = {
@@ -2056,9 +2063,10 @@ async function runCvTailoring() {
             requestedMissingSkills: requestedAddedSkills,
         };
         const syncRuleText = requestedAddedSkills.length
-            ? `Required sync rules: Add each missing skill (${requestedAddedSkills.join(', ')}) in Skills, in the matching job's Stack, and in a bullet point of that job. If removing a bullet point, remove any skill that relied solely on that bullet from the job's Stack and from Skills.`
-            : `Required sync rules: Any skill added in a bullet must also be in that job's Stack and in Skills. If removing a bullet point, remove any skill that relied solely on that bullet from the job's Stack and from Skills.`;
+            ? `Sync rules: Add ${requestedAddedSkills.join(', ')} in Skills, the matching job Stack, and a job bullet. If removing a bullet, prune reliant skills from Stack & Skills.`
+            : `Sync rules: Add any new bullet skill to that job's Stack and Skills. If removing a bullet, prune reliant skills from Stack & Skills.`;
         const fullAdditionalPrompt = [cvAdditionalPrompt.value.trim(), syncRuleText].filter(Boolean).join('\n');
+        const boundedBackendPrompt = fullAdditionalPrompt.slice(0, 980);
 
         if (useBackendAi.value) {
             const vacText = sanitizeTextForAi(`${vac.full_position_name || ''}\n\n${vac.description || ''}`, personalData);
@@ -2068,10 +2076,10 @@ async function runCvTailoring() {
                 {
                     sessionId: cvSessionId.value,
                     vacancyId: vac.id,
-                    strategy: effectiveStrategy,
+                    strategy: backendStrategy,
                     vacancyText: vacText,
                     originalResumeText: sanitizedBaseResume,
-                    additionalPrompt: `${fullAdditionalPrompt}\nResume Structure Context: ${JSON.stringify(resumeContext)}`,
+                    additionalPrompt: boundedBackendPrompt,
                     preferences: { ...store.aiPreferences, language: docLang, responseFormat: 'json' },
                 },
                 { stream: true, onStage: (s) => { aiStageLabel.value = s; } }

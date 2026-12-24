@@ -25,6 +25,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import jakarta.servlet.DispatcherType;
+
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -190,5 +192,12 @@ class SecurityAndFiltersTest {
         mvc.perform(post("/api/admin/auth/login").with(user("anon")).contentType("application/json").content("{}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        // Servlet ASYNC dispatch on SSE AI endpoints must not fail with 401
+        mvc.perform(post("/api/ai/tailor-cv/stream").with(req -> {
+                    req.setDispatcherType(DispatcherType.ASYNC);
+                    return req;
+                }).contentType("application/json").content("{}"))
+                .andExpect(status().isBadRequest());
     }
 }
