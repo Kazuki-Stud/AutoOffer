@@ -191,7 +191,9 @@
                             title="Add OR (|) separator"
                             @click="insertOrSeparator"
                         >
-                            |
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+                                <path d="M12 5v14" />
+                            </svg>
                         </button>
                     </div>
                     <div v-if="skillNoMatchMsg" class="skill-nomatch-msg" role="status">{{ skillNoMatchMsg }}</div>
@@ -357,16 +359,6 @@
                             </a>
                         </div>
                         <div class="vacancy-footer-actions">
-                            <select
-                                class="form-select ao-select-compact vacancy-status-select"
-                                :value="store.applicationsByVacancy.get(item.id)?.status || ''"
-                                aria-label="Application status"
-                                @click.stop
-                                @change="store.upsertVacancyStatus(item.id, $event.target.value)"
-                            >
-                                <option value="">Not Applied</option>
-                                <option v-for="st in APPLICATION_STATUSES" :key="st" :value="st">{{ st }}</option>
-                            </select>
                             <button type="button" class="primary-btn vacancy-apply-btn" @click.stop="openReviewApply(item)">
                                 Review &amp; Apply
                             </button>

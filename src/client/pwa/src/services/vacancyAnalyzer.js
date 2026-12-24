@@ -1,5 +1,6 @@
 import { computeLocalCosineMatch } from '../../../extension/aiClient.js';
 import { KNOWN_SKILLS } from '../models/constants.js';
+import { parseResumeStructure } from './documentStructure.js';
 
 const SKILL_REGEXES = KNOWN_SKILLS.map((name) => {
     const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -47,7 +48,7 @@ function detectExperienceHints(text) {
     return [...new Set(matches.map((m) => m.replace(/\s+/g, ' ').trim()))].slice(0, 4);
 }
 
-export function analyzeVacancyAndResume(vacancy, resume, { profile = null, coverLetterText = '', coverLetterFileName = '' } = {}) {
+export function analyzeVacancyAndResume(vacancy, resume, { profile = null } = {}) {
     if (!vacancy) return null;
 
     const vacText = `${vacancy.full_position_name || ''}\n${vacancy.description || ''}`;
@@ -84,6 +85,12 @@ export function analyzeVacancyAndResume(vacancy, resume, { profile = null, cover
 
     const vacWordCount = vacText.trim() ? vacText.trim().split(/\s+/).length : 0;
     const resumeWordCount = resumeText.trim() ? resumeText.trim().split(/\s+/).length : 0;
+    const structure = parseResumeStructure(resume?.plain_text || '', {
+        title: resume?.title || '',
+        summary: resume?.summary || '',
+        skills: resumeSkills,
+        profile,
+    });
 
     const readiness = [
         {
@@ -97,10 +104,6 @@ export function analyzeVacancyAndResume(vacancy, resume, { profile = null, cover
         {
             label: 'Resume file attached for form upload',
             ok: Boolean(resume?.file_name),
-        },
-        {
-            label: 'Cover letter text or file ready',
-            ok: Boolean(coverLetterText.trim().length > 0 || coverLetterFileName),
         },
     ];
 
@@ -118,5 +121,6 @@ export function analyzeVacancyAndResume(vacancy, resume, { profile = null, cover
         vacancyWordCount: vacWordCount,
         resumeWordCount,
         readiness,
+        structure,
     };
 }

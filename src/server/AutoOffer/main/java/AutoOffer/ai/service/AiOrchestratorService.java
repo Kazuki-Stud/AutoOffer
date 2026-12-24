@@ -111,7 +111,16 @@ public class AiOrchestratorService {
                     String res = guardrail.validateAndSanitizeData(req.originalResumeText(), "originalResumeText", true);
                     AiUserPreferences prefs = req.preferences() != null ? req.preferences() : AiUserPreferences.defaults();
 
+                    String docLang = preprocessing.detectLanguage(res);
+                    String langLabel = switch (docLang) {
+                        case "ru" -> "Russian";
+                        case "lt" -> "Lithuanian";
+                        default -> "English";
+                    };
                     StringBuilder ctx = new StringBuilder();
+                    ctx.append("Required Output Language: ").append(langLabel)
+                            .append(". Keep tailored_summary, added_bullets, modified_sections, and tailored_plain_text strictly in ")
+                            .append(langLabel).append(".\n\n");
                     if (session.compressedSummary() != null && !session.compressedSummary().isBlank()) {
                         ctx.append("Prior Iteration Summary:\n").append(session.compressedSummary()).append("\n\n");
                     }
@@ -150,7 +159,15 @@ public class AiOrchestratorService {
                     String draft = guardrail.validateAndSanitizeData(req.currentDraftText(), "currentDraftText", false);
                     AiUserPreferences prefs = req.preferences() != null ? req.preferences() : AiUserPreferences.defaults();
 
+                    String docLang = preprocessing.detectLanguage(!draft.isBlank() ? draft : (vac + " " + res));
+                    String langLabel = switch (docLang) {
+                        case "ru" -> "Russian";
+                        case "lt" -> "Lithuanian";
+                        default -> "English";
+                    };
                     StringBuilder ctx = new StringBuilder();
+                    ctx.append("Required Output Language: ").append(langLabel)
+                            .append(". Write the cover letter strictly in ").append(langLabel).append(".\n\n");
                     appendToolResult(tools.searchKnowledgeBase(req.templateStyle() + " cover letter", "cover_letter", 3), ctx, toolsUsed, citations);
                     if (session.compressedSummary() != null && !session.compressedSummary().isBlank()) {
                         ctx.append("\n\nPrior Iteration Summary:\n").append(session.compressedSummary());

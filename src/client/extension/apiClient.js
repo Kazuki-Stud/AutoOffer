@@ -1,7 +1,7 @@
 import { db } from './database/database.js';
 import { clearAuthToken, ensureDeviceState, getAuthToken, setAuthToken } from './database/crypto.js';
 import {
-    allowedSyncLevel, applyRegistrySelectors, getSetting, markSynced, nowIso
+    allowedSyncLevel, applyRegistrySelectors, getSetting, markSynced, newId, nowIso
 } from './database/repository.js';
 
 async function baseUrl() {
@@ -91,7 +91,7 @@ export async function syncWhitelist() {
                     });
                 } else {
                     await db.platforms_dict.add({
-                        id: idByCode.get(code) || crypto.randomUUID(),
+                        id: idByCode.get(code) || newId(),
                         name: r.name || code,
                         code,
                         url: r.url || `https://${code}`,

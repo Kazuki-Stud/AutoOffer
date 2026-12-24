@@ -180,23 +180,39 @@
 
         <div class="pwa-card">
             <div class="card-header-bar">
-                <h2>Synchronization &amp; Privacy Options</h2>
-                <span class="tag-status">{{ store.sourceTagLabel }}</span>
+                <div>
+                    <h2>Server &amp; Vacancy Sync</h2>
+                    <span class="status-msg">Pull public vacancies and platform rules directly without needing an extension</span>
+                </div>
+                <span class="sync-status-indicator" :class="store.syncStatusType">{{ store.syncStatusText }}</span>
             </div>
+
             <div class="sync-form-grid">
                 <div class="form-field">
-                    <label for="sync-role">Filter by Role</label>
-                    <input id="sync-role" v-model="syncOpts.role" type="text" />
+                    <label>Server Environment</label>
+                    <div class="server-env-switch" role="group" aria-label="Server environment">
+                        <button
+                            id="srv-env-prod"
+                            type="button"
+                            class="server-env-btn"
+                            :class="{ active: isProdServer }"
+                            @click="selectServerEnv('prod')"
+                        >
+                            Production
+                        </button>
+                        <button
+                            id="srv-env-local"
+                            type="button"
+                            class="server-env-btn"
+                            :class="{ active: !isProdServer }"
+                            @click="selectServerEnv('local')"
+                        >
+                            Local Dev
+                        </button>
+                    </div>
+                    <span class="status-msg">{{ store.settings.server_base_url }}</span>
                 </div>
-                <div class="form-field">
-                    <label for="sync-date">Filter by Date</label>
-                    <select id="sync-date" v-model="syncOpts.dateRange" class="form-select">
-                        <option value="all">All Available Dates</option>
-                        <option value="today">Today Only</option>
-                        <option value="7days">Last 7 Days</option>
-                        <option value="30days">Last 30 Days</option>
-                    </select>
-                </div>
+
                 <div class="form-field">
                     <label for="sync-fields">Data Scope / Fields</label>
                     <select id="sync-fields" v-model="syncOpts.fieldsMode" class="form-select">
@@ -204,14 +220,22 @@
                         <option value="minimum">Minimum Fields — Titles &amp; Links</option>
                     </select>
                 </div>
-                <div class="form-field">
-                    <label for="ext-id">Chrome Extension ID</label>
-                    <input id="ext-id" v-model="store.extensionId" type="text" placeholder="Extension ID" @change="onExtIdChange" />
-                </div>
-                <div class="form-field">
-                    <label for="srv-url">Server API Base URL</label>
-                    <input id="srv-url" :value="store.settings.server_base_url" type="url" @change="onServerUrlChange($event.target.value)" />
-                </div>
+            </div>
+
+            <div class="sync-actions-bar">
+                <button type="button" class="primary-btn" :disabled="syncingServer" @click="syncFromServer">
+                    {{ syncingServer ? 'Syncing...' : 'Sync Vacancies from Server' }}
+                </button>
+                <button type="button" class="clear-button" @click="clearDraftsFromSettings">Clear Draft Applications</button>
+                <button type="button" class="clear-button" @click="clearStored">Clear Stored Vacancies</button>
+            </div>
+        </div>
+
+        <div class="pwa-card">
+            <div class="card-header-bar">
+                <h2>Privacy &amp; AI Routing</h2>
+            </div>
+            <div class="sync-form-grid">
                 <div class="form-field">
                     <label for="sub-mode">Submission Mode</label>
                     <select id="sub-mode" :value="store.settings.submission_mode" class="form-select" @change="store.updateSetting('submission_mode', $event.target.value)">
@@ -237,6 +261,32 @@
                         <span>Use AutoOffer Backend AI Orchestrator (server-owned keys, Markdown RAG &amp; ClickHouse tools; uncheck to avoid the backend server and use Client-Direct BYOK / Offline Cosine only)</span>
                     </label>
                 </div>
+            </div>
+        </div>
+
+        <div class="pwa-card">
+            <div class="card-header-bar">
+                <h2>Extension Sync &amp; Local Backups</h2>
+                <span class="tag-status">{{ store.sourceTagLabel }}</span>
+            </div>
+            <div class="sync-form-grid">
+                <div class="form-field">
+                    <label for="ext-id">Chrome Extension ID</label>
+                    <input id="ext-id" v-model="store.extensionId" type="text" placeholder="Extension ID" @change="onExtIdChange" />
+                </div>
+                <div class="form-field">
+                    <label for="sync-role">Extension Filter by Role</label>
+                    <input id="sync-role" v-model="syncOpts.role" type="text" />
+                </div>
+                <div class="form-field">
+                    <label for="sync-date">Extension Filter by Date</label>
+                    <select id="sync-date" v-model="syncOpts.dateRange" class="form-select">
+                        <option value="all">All Available Dates</option>
+                        <option value="today">Today Only</option>
+                        <option value="7days">Last 7 Days</option>
+                        <option value="30days">Last 30 Days</option>
+                    </select>
+                </div>
                 <div class="form-field full-width">
                     <label class="inline-check">
                         <input type="checkbox" :checked="store.settings.auto_sync_pwa_on_grab" @change="store.updateSetting('auto_sync_pwa_on_grab', $event.target.checked)" />
@@ -245,8 +295,8 @@
                 </div>
             </div>
             <div class="sync-actions-bar">
-                <button type="button" class="primary-btn" :disabled="syncing" @click="syncData">
-                    {{ syncing ? 'Syncing...' : 'Download / Sync Data' }}
+                <button type="button" class="secondary-btn" :disabled="syncing || !store.extensionId" @click="syncData">
+                    {{ syncing ? 'Syncing...' : 'Sync from Extension' }}
                 </button>
                 <button type="button" class="secondary-btn" @click="exportLocalBackup">Export Local Backup</button>
                 <button type="button" class="secondary-btn" @click="backupFileInput?.click()">
@@ -261,9 +311,6 @@
                 aria-hidden="true"
                 @change="onImportBackup"
                 />
-                <button type="button" class="clear-button" @click="clearDraftsFromSettings">Clear Draft Applications</button>
-                <button type="button" class="clear-button" @click="clearStored">Clear Stored Vacancies</button>
-                <span class="sync-status-indicator" :class="store.syncStatusType">{{ store.syncStatusText }}</span>
             </div>
         </div>
 
@@ -389,7 +436,7 @@
 
 <script setup>
 import { computed, reactive, ref } from 'vue';
-import { SPEED_PRESET_TIMINGS } from '../../../extension/database/repository.js';
+import { LOCAL_SERVER_URL, PROD_SERVER_URL, SPEED_PRESET_TIMINGS } from '../../../extension/database/repository.js';
 import HotwordsChart from '../components/HotwordsChart.vue';
 import { useDeviceInfo } from '../composables/useDeviceInfo.js';
 import { AI_MODEL_PRESETS } from '../models/constants.js';
@@ -403,7 +450,12 @@ const backupFileInput = ref(null);
 const aiStatus = ref('');
 const savingAi = ref(false);
 const syncing = ref(false);
+const syncingServer = ref(false);
 const selectedPreset = ref('gpt-4o-mini');
+
+const isProdServer = computed(() =>
+    (store.settings.server_base_url || '').replace(/\/+$/, '') === PROD_SERVER_URL
+);
 const aiForm = reactive({
     provider_name: 'openai',
     model_name: 'gpt-4o-mini',
@@ -478,22 +530,25 @@ async function onExtIdChange() {
     await store.runExtensionSync();
 }
 
-async function onServerUrlChange(raw) {
-    const url = String(raw || '').trim();
-    if (!isSafeHttpUrl(url)) {
-        store.notify(
-        `Invalid Server API Base URL "${url}". It must start with http:// or https:// (for example http://localhost:8080).`,
-        'error',
-        6000
-    );
-    return;
+async function selectServerEnv(env) {
+    const url = env === 'prod' ? PROD_SERVER_URL : LOCAL_SERVER_URL;
+    try {
+        await store.updateSetting('server_base_url', url);
+        store.notify(`Switched to ${env === 'prod' ? 'Production' : 'Local Dev'} server (${url}).`, 'success');
+    } catch (err) {
+        store.notify(`Could not save server setting: ${err.message}`, 'error', 6000);
+    }
 }
-try {
-    await store.updateSetting('server_base_url', url);
-    store.notify(`Server API URL updated to ${url}.`, 'success');
-} catch (err) {
-    store.notify(`Could not save Server API URL: ${err.message}`, 'error', 6000);
-}
+
+async function syncFromServer() {
+    syncingServer.value = true;
+    try {
+        await store.syncVacanciesFromServer({ fieldsMode: syncOpts.fieldsMode });
+    } catch {
+        // notification already emitted by store
+    } finally {
+        syncingServer.value = false;
+    }
 }
 
 async function onImportBackup(e) {

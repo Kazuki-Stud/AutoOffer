@@ -29,6 +29,10 @@ public class AiInputGuardrail {
             Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
     private static final Pattern PHONE_PATTERN =
             Pattern.compile("(\\+\\d[\\d\\s().-]{6,}\\d|\\(?\\d{3}\\)?[\\s.-]\\d{3}[\\s.-]\\d{4})");
+    private static final Pattern PROFILE_LINK_PATTERN =
+            Pattern.compile("(?i)https?://(?:www\\.)?(?:linkedin\\.com|github\\.com|t\\.me)/[^\\s,)]+");
+    private static final Pattern LABELED_NAME_PATTERN =
+            Pattern.compile("(?im)^(?:name|full\\s*name|candidate)\\s*:\\s*.*$");
 
     private final AiProperties props;
 
@@ -88,6 +92,8 @@ public class AiInputGuardrail {
         if (redactPii) {
             cleaned = EMAIL_PATTERN.matcher(cleaned).replaceAll("[email redacted]");
             cleaned = PHONE_PATTERN.matcher(cleaned).replaceAll("[phone redacted]");
+            cleaned = PROFILE_LINK_PATTERN.matcher(cleaned).replaceAll("[profile link redacted]");
+            cleaned = LABELED_NAME_PATTERN.matcher(cleaned).replaceAll("");
         }
         return cleaned;
     }

@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { extractTextFromFile } from '../src/services/documentExtractor.js';
 import {
+    mergeTailoredResumeStructure,
+    parseCoverLetterStructure,
+    parseResumeStructure,
+} from '../src/services/documentStructure.js';
+import {
     buildCoverLetterHtml,
     buildResumeHtml,
     buildResumeMarkdown,
+    evaluateResumeLayout,
     LETTER_TEMPLATES,
     RESUME_TEMPLATES,
 } from '../src/services/documentTemplates.js';
-import { supportsClientVisionModel } from '../../extension/aiClient.js';
+import { sanitizeTextForAi, supportsClientVisionModel } from '../../extension/aiClient.js';
 
 describe('Phase 4: Local Document Extraction, Multi-Templates & Client Vision Gating', () => {
     it('extracts plain text locally from .txt and .md files without network calls', async () => {
@@ -45,7 +51,7 @@ describe('Phase 4: Local Document Extraction, Multi-Templates & Client Vision Ga
         expect(modernHtml).toContain('skill-badge');
 
         const execHtml = buildResumeHtml({ ...payload, templateId: 'compact_executive' });
-        expect(execHtml).toContain('Georgia');
+        expect(execHtml).toContain('Arial');
 
         const md = buildResumeMarkdown(payload);
         expect(md).toContain('# Ada Lovelace');
@@ -67,5 +73,87 @@ describe('Phase 4: Local Document Extraction, Multi-Templates & Client Vision Ga
         expect(supportsClientVisionModel({ provider_name: 'openai', model_name: 'gpt-4o-mini' })).toBe(true);
         expect(supportsClientVisionModel({ provider_name: 'gemini', model_name: 'gemini-2.5-flash' })).toBe(true);
         expect(supportsClientVisionModel({ provider_name: 'local', model_name: 'llava:13b' })).toBe(true);
+    });
+
+    it('sanitizes header names without corrupting words like testing and parses/merges structured resumes', () => {
+        const rawCv = [
+            'Jordan Vance Software Engineer',
+            'candidate@example.com +1 555 010 9999',
+            'SKILLS',
+            'Languages: Java, C#, Python.',
+            'SUMMARY',
+            'Java Backend Developer, Acme Platform March 2026 – Jul 2026',
+            'Built web services.',
+            '• Automated testing with JUnit.',
+            'Stack: Java, Spring Boot',
+            'EDUCATION',
+            'State University - Computer Science, 2027',
+        ].join('\n');
+
+        const sanitized = sanitizeTextForAi(rawCv, { first_name: 'Test', last_name: 'Test' });
+        expect(sanitized).toContain('[name redacted]');
+        expect(sanitized).not.toContain('Jordan Vance');
+        expect(sanitized).toContain('Automated testing with JUnit');
+        expect(sanitized).not.toContain('[redacted]ing');
+
+        const parsed = parseResumeStructure(sanitized);
+        expect(parsed.experience).toHaveLength(1);
+        expect(parsed.experience[0].dateRange).toContain('2026');
+        expect(parsed.missingSections.map((m) => m.key)).toContain('summary');
+
+        const merged = mergeTailoredResumeStructure(parsed, {
+            tailored_summary: 'Backend Developer with 3+ years of experience.',
+            added_bullets: ['Optimized PostgreSQL indexing for batch jobs.'],
+        });
+        expect(merged.structured.summary).toContain('Backend Developer');
+        expect(merged.structured.experience[0].bullets).toContain('Optimized PostgreSQL indexing for batch jobs.');
+        expect(merged.addedHighlightLines.size).toBe(2);
+
+        const html = buildResumeHtml({
+            profile: { first_name: 'Test', last_name: 'User', email: 'u@example.com' },
+            resume: { title: 'My Variant Title', skills: [] },
+            structuredOverride: merged.structured,
+            highlightAddedLines: merged.addedHighlightLines,
+        });
+        expect(html).toContain('class="added-line"');
+        expect(html).toContain('exp-bullets');
+        expect(html).not.toContain('[name redacted]');
+        expect(html).not.toContain('My Variant Title');
+
+        const clParsed = parseCoverLetterStructure('Hello, I want this job.');
+        expect(clParsed.missingSections.map((s) => s.key)).toEqual(['body', 'closing']);
+
+        const denseCv = [
+            'Иван Смирнов',
+            'Инженер-разработчик',
+            'City • 7 900 111 2233 • @sample_handle • dev@example.com',
+            'https://www.behance.net/sample_user',
+            'Обо мне',
+            'Опытный разработчик распределенных систем и сервисов.',
+            'Опыт работы',
+            'ООО Пример • Авг 2023 – По настоящее время',
+            'Разработка сервисов.',
+            ...Array.from({ length: 42 }, (_, idx) => `• Реализовал модуль обработки данных №${idx + 1} для повышения производительности.`),
+            'Стек: Java, Spring Boot, PostgreSQL',
+            'Образование',
+            'Технический университет, 2021',
+            'Скиллы',
+            'Java, PostgreSQL, Docker',
+        ].join('\n');
+
+        const denseSanitized = sanitizeTextForAi(denseCv, null);
+        expect(denseSanitized).not.toContain('7 900 111 2233');
+        expect(denseSanitized).not.toContain('@sample_handle');
+        expect(denseSanitized).not.toContain('behance.net');
+        expect(denseSanitized).not.toContain('Иван Смирнов');
+
+        const onePageLayout = evaluateResumeLayout({
+            profile: { first_name: 'Test', last_name: 'User', email: 'u@example.com' },
+            resume: { title: 'Variant Label', plain_text: denseCv, skills: [] },
+            targetPages: 1,
+        });
+        expect(onePageLayout.summaryDropped).toBe(true);
+        expect(onePageLayout.html).not.toContain('Variant Label');
+        expect(onePageLayout.html).not.toContain('Опытный разработчик распределенных систем');
     });
 });

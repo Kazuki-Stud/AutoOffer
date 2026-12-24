@@ -2,7 +2,10 @@
     <div class="pwa-view">
         <div class="pwa-card">
             <div class="card-header-bar">
-                <h2>Candidate Profiles</h2>
+                <div>
+                    <h2>Candidate Profiles</h2>
+                    <span class="status-msg">Selected profile is used automatically when applying</span>
+                </div>
                 <span class="tag-status">{{ store.sourceTagLabel }}</span>
             </div>
             <div class="profile-toolbar">
@@ -73,81 +76,78 @@
 
         <div class="pwa-card">
             <div class="card-header-bar">
-                <h2>Resume Variants</h2>
-                <span class="tag-status">{{ store.profileResumes.length }} variant{{ store.profileResumes.length === 1 ? '' : 's' }}</span>
-            </div>
-            <div class="resume-variants-list">
-                <div v-if="store.loading && !store.profileResumes.length" class="ao-skeleton"></div>
-                <div v-else-if="!store.profileResumes.length" class="status-msg">No resume variants yet for this profile.</div>
-                <div
-                    v-for="r in store.profileResumes"
-                    :key="r.id"
-                    class="resume-variant-card"
-                    :class="{ active: r.id === store.activeResumeId }"
-                    @click="selectResume(r.id)"
-                >
-                    <div class="resume-variant-title">
-<button type="button" class="resume-variant-title-btn" @click.stop="selectResume(r.id)">
-{{ r.title }}
-</button>
-</div>
-                    <div class="resume-variant-meta">
-                        {{ r.skills?.length || 0 }} skills · {{ r.file_name ? `File: ${r.file_name}` : 'Text only' }} · Updated {{ formatDate(r.updated_at) }}
-                    </div>
-                    <div class="resume-variant-actions">
-                        <button type="button" class="secondary-btn btn-xs" @click.stop="doExportPdf(r)">Export PDF</button>
-                        <button type="button" class="secondary-btn btn-xs" @click.stop="doExportWord(r)">Export .doc</button>
-                    </div>
+                <h2>Resumes</h2>
+                <div class="ai-letter-actions">
+                    <select v-model="selectedTemplateId" class="form-select ao-select-compact" aria-label="Resume template">
+                        <option v-for="tpl in RESUME_TEMPLATES" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
+                    </select>
+                    <select v-model.number="targetPages" class="form-select ao-select-compact" aria-label="Allowed pages">
+                        <option :value="0">Auto Pages</option>
+                        <option :value="1">1 Page Max</option>
+                        <option :value="2">2 Pages Max</option>
+                    </select>
+                    <button type="button" class="primary-btn btn-xs" @click="resumeFileInput?.click()">
+                        + Upload Resume
+                    </button>
+                    <input
+                        ref="resumeFileInput"
+                        type="file"
+                        accept=".pdf,.doc,.docx,.txt,.md"
+                        class="ao-hidden-input"
+                        aria-label="Upload resume file"
+                        @change="onFileChange"
+                    />
+                    <template v-if="activeResume">
+                        <button type="button" class="secondary-btn btn-xs" @click="doExportPdf(activeResume)">Export PDF</button>
+                        <button type="button" class="secondary-btn btn-xs" @click="doExportWord(activeResume)">Export .doc</button>
+                        <button type="button" class="secondary-btn btn-xs" @click="doExportMd(activeResume)">Export .md</button>
+                        <button type="button" class="clear-button btn-xs" @click="deleteResume">Delete</button>
+                    </template>
                 </div>
             </div>
 
-            <div class="profile-toolbar ao-section-spaced">
-                <select v-model="selectedResumeId" class="form-select" aria-label="Select resume variant" @change="selectResume(selectedResumeId)">
-                    <option v-for="r in store.profileResumes" :key="r.id" :value="r.id">{{ r.title }}</option>
-                </select>
-                <button type="button" class="secondary-btn" @click="newResume">+ New Resume Variant</button>
-                <button type="button" class="clear-button" @click="deleteResume">Delete Variant</button>
-            </div>
-
-            <div class="profile-grid">
-                <div class="form-field">
-                    <label for="res-title">Variant Title / Name</label>
-                    <input id="res-title" v-model="resForm.title" type="text" placeholder="e.g. Backend Architecture 2026" />
-                </div>
-                <div class="form-field">
-                    <label for="res-skills">Skills</label>
-                    <input id="res-skills" v-model="resForm.skills" type="text" placeholder="Java 21, Spring Boot, PostgreSQL, Docker" />
-                </div>
-                <div class="form-field full-width">
-                    <label for="res-summary">Summary / Core Achievements</label>
-                    <textarea id="res-summary" v-model="resForm.summary" rows="2"></textarea>
-                </div>
-                <div class="form-field full-width">
-                    <label for="res-text">Full Resume Plain Text</label>
-                    <textarea id="res-text" v-model="resForm.plain_text" rows="6"></textarea>
-                </div>
-                <div class="form-field full-width">
-                    <label for="res-file">Optional Attached Resume File</label>
-                    <div class="file-upload-row">
-                        <input id="res-file" type="file" accept=".pdf,.doc,.docx,.txt,.md" @change="onFileChange" />
-                        <span class="status-msg">{{ fileInfo }}</span>
-                        <button v-if="hasFile" type="button" class="secondary-btn" @click="clearFile">Clear File</button>
-                    </div>
-                </div>
-            </div>
-            <div class="profile-actions-bar">
-                <button type="button" class="primary-btn" :disabled="savingResume" @click="saveResume">
-                    {{ savingResume ? 'Saving...' : 'Save Resume Variant' }}
+            <div v-if="store.loading && !store.profileResumes.length" class="ao-skeleton"></div>
+            <div v-else-if="!store.profileResumes.length" class="empty-state">
+                <h3>No Resumes Yet</h3>
+                <p>Upload a PDF, DOCX, TXT, or MD resume to preview it here.</p>
+                <button type="button" class="primary-btn" @click="resumeFileInput?.click()">
+                    + Upload Resume
                 </button>
-                <select v-model="selectedTemplateId" class="form-select ao-select-compact" aria-label="Resume rebuild template">
-                    <option v-for="tpl in RESUME_TEMPLATES" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
-                </select>
-                <button type="button" class="secondary-btn" @click="doExportPdf(null)">Export PDF</button>
-                <button type="button" class="secondary-btn" @click="doExportWord(null)">Export Word</button>
-                <button type="button" class="secondary-btn" @click="doExportMd(null)">Export .md</button>
-                <span class="status-msg">{{ resStatus }}</span>
             </div>
+            <DocCarousel
+                v-else
+                v-model:selected-id="selectedResumeId"
+                :items="store.profileResumes"
+                :render-html-fn="renderResumePreviewHtml"
+                :get-title-fn="(r) => r.title || 'Resume'"
+                :get-subtitle-fn="(r) => `${r.file_name || 'Text variant'} · Updated ${formatDate(r.updated_at)}`"
+                @update:selected-id="selectResume"
+            />
         </div>
+
+        <div class="pwa-card">
+            <div class="card-header-bar">
+                <h2>Cover Letters</h2>
+                <div v-if="activeCoverLetter" class="ai-letter-actions">
+                    <button type="button" class="secondary-btn btn-xs" @click="doExportCoverPdf(activeCoverLetter)">Export PDF</button>
+                    <button type="button" class="secondary-btn btn-xs" @click="doExportCoverWord(activeCoverLetter)">Export .doc</button>
+                    <button type="button" class="clear-button btn-xs" @click="deleteCoverLetter">Delete</button>
+                </div>
+            </div>
+
+            <div v-if="!store.profileCoverLetters.length" class="status-msg">
+                No cover letters saved for this profile yet. Generate or upload one inside the Apply workspace.
+            </div>
+            <DocCarousel
+                v-else
+                v-model:selected-id="selectedCoverId"
+                :items="store.profileCoverLetters"
+                :render-html-fn="renderCoverPreviewHtml"
+                :get-title-fn="(c) => c.title || 'Cover Letter'"
+                :get-subtitle-fn="(c) => `${c.file_name || 'Draft text'} · Updated ${formatDate(c.updated_at)}`"
+            />
+        </div>
+
         <iframe ref="printFrame" title="Resume Print Frame" class="ao-print-frame"></iframe>
     </div>
 </template>
@@ -155,24 +155,35 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue';
 import { newId } from '../../../extension/database/repository.js';
+import DocCarousel from '../components/DocCarousel.vue';
 import { extractTextFromFile } from '../services/documentExtractor.js';
-import { RESUME_TEMPLATES } from '../services/documentTemplates.js';
+import {
+    buildCoverLetterHtml,
+    buildResumeHtml,
+    RESUME_TEMPLATES,
+} from '../services/documentTemplates.js';
 import { logger } from '../services/logger.js';
-import { exportResumeAsMarkdown, exportResumeAsPdf, exportResumeAsWord } from '../services/resumeExport.js';
+import {
+    exportCoverLetterAsPdf,
+    exportCoverLetterAsWord,
+    exportResumeAsMarkdown,
+    exportResumeAsPdf,
+    exportResumeAsWord,
+} from '../services/resumeExport.js';
 import { detectSkillsFromText } from '../services/vacancyAnalyzer.js';
 import { useAppStore } from '../stores/appStore.js';
-import { fileToBase64, formatDate, toStringArray } from '../utils/helpers.js';
+import { fileToBase64, formatDate } from '../utils/helpers.js';
 
 const store = useAppStore();
 const printFrame = ref(null);
+const resumeFileInput = ref(null);
 const selectedTemplateId = ref('classic_ats');
+const targetPages = ref(0);
 const selectedProfileId = ref('');
 const selectedResumeId = ref('');
+const selectedCoverId = ref('');
 const profStatus = ref('');
-const resStatus = ref('');
 const savingProfile = ref(false);
-const savingResume = ref(false);
-const pendingFile = ref(null);
 
 const profForm = reactive({
     profile_name: 'Default',
@@ -186,14 +197,6 @@ const profForm = reactive({
     locations: '',
     keywords: '',
     links: '',
-});
-
-const resForm = reactive({
-    title: '',
-    skills: '',
-    summary: '',
-    plain_text: '',
-    file_name: '',
 });
 
 function populateProfile(p) {
@@ -210,15 +213,6 @@ function populateProfile(p) {
     profForm.links = p?.links || '';
 }
 
-function populateResume(r) {
-    pendingFile.value = null;
-    resForm.title = r?.title || '';
-    resForm.skills = (r?.skills || []).join(', ');
-    resForm.summary = r?.summary || '';
-    resForm.plain_text = r?.plain_text || '';
-    resForm.file_name = r?.file_name || '';
-}
-
 watch(
     () => [store.activeProfileId, store.profiles],
     () => {
@@ -232,24 +226,36 @@ watch(
 watch(
     () => [store.activeResumeId, store.profileResumes],
     () => {
-        selectedResumeId.value = store.activeResumeId || '';
-        const r = store.profileResumes.find((x) => x.id === store.activeResumeId);
-        populateResume(r || null);
+        if (!selectedResumeId.value || !store.profileResumes.some((r) => r.id === selectedResumeId.value)) {
+            selectedResumeId.value = store.activeResumeId || store.profileResumes[0]?.id || '';
+        }
     },
     { immediate: true }
 );
 
-const hasFile = computed(() => Boolean(pendingFile.value?.file_name || (!pendingFile.value?.clear_file && resForm.file_name)));
-const fileInfo = computed(() => {
-        if (pendingFile.value?.clear_file) return 'File will be removed on save';
-        if (pendingFile.value?.file_name) return `Selected: ${pendingFile.value.file_name}`;
-        return resForm.file_name ? `Attached: ${resForm.file_name}` : 'No file attached';
-});
+watch(
+    () => store.profileCoverLetters,
+    (list) => {
+        if (!selectedCoverId.value || !list.some((c) => c.id === selectedCoverId.value)) {
+            selectedCoverId.value = list[0]?.id || '';
+        }
+    },
+    { immediate: true }
+);
+
+const activeResume = computed(
+    () => store.profileResumes.find((r) => r.id === selectedResumeId.value) || store.profileResumes[0] || null
+);
+
+const activeCoverLetter = computed(
+    () => store.profileCoverLetters.find((c) => c.id === selectedCoverId.value) || store.profileCoverLetters[0] || null
+);
+
+const vacById = computed(() => new Map(store.vacancies.map((v) => [v.id, v])));
 
 async function onSelectProfile() {
     try {
-        store.activeProfileId = selectedProfileId.value || null;
-        await store.loadResumes();
+        await store.setActiveProfile(selectedProfileId.value || null);
     } catch (err) {
         logger.error('ProfilePage.onSelectProfile', err);
         store.notify(err.message, 'error');
@@ -334,132 +340,147 @@ async function deleteProfile() {
 }
 
 function selectResume(id) {
+    selectedResumeId.value = id;
     store.activeResumeId = id;
-    const r = store.profileResumes.find((x) => x.id === id);
-    populateResume(r || null);
 }
 
-function newResume() {
-    store.activeResumeId = null;
-    selectedResumeId.value = '';
-    populateResume(null);
-    resStatus.value = 'Enter variant details and click Save Resume Variant.';
+function renderResumePreviewHtml(r) {
+    return buildResumeHtml({
+        profile: store.activeProfile || {},
+        resume: r,
+        templateId: selectedTemplateId.value,
+        targetPages: targetPages.value,
+    });
+}
+
+function renderCoverPreviewHtml(c) {
+    const vac = c?.vacancy_id ? vacById.value.get(c.vacancy_id) : null;
+    return buildCoverLetterHtml({
+        profile: store.activeProfile || {},
+        vacancyTitle: vac?.full_position_name || '',
+        companyName: vac ? (store.resolveCompanyLabel(vac) || '') : '',
+        bodyText: c?.plain_text || '',
+    });
 }
 
 async function onFileChange(e) {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) {
-        resStatus.value = `File "${file.name}" is too large (${(file.size / 1048576).toFixed(1)} MB). Maximum supported size is 10 MB.`;
-        store.notify(resStatus.value, 'error');
+        store.notify(`File "${file.name}" exceeds the 10 MB limit.`, 'error');
+        return;
+    }
+    const lowerName = file.name.trim().toLowerCase();
+    if (store.profileResumes.some((r) => r.file_name && r.file_name.trim().toLowerCase() === lowerName)) {
+        store.notify(`A resume with file "${file.name}" already exists.`, 'warning');
         return;
     }
     try {
+        const b64 = await fileToBase64(file);
         const extracted = await extractTextFromFile(file).catch((err) => {
             logger.warn('ProfilePage.onFileChange', 'Document text extraction fallback', err);
             return { text: '', method: 'none' };
         });
-        if (extracted.text && (!resForm.plain_text.trim() || confirm('Replace resume plain text with locally extracted document text?'))) {
-            resForm.plain_text = extracted.text;
-            if (!resForm.title.trim()) {
-                resForm.title = file.name.replace(/\.[^.]+$/, '').slice(0, 150);
-            }
-            const detected = detectSkillsFromText(extracted.text);
-            if (detected.length && !resForm.skills.trim()) {
-                resForm.skills = detected.join(', ');
-            }
+        const text = extracted.text || '';
+        const detectedSkills = text ? detectSkillsFromText(text) : [];
+        let title = file.name.replace(/\.[^.]+$/, '').slice(0, 150) || 'Uploaded Resume';
+        if (store.profileResumes.some((r) => r.title && r.title.trim().toLowerCase() === title.toLowerCase())) {
+            title = `${title} (${file.name})`.slice(0, 150);
         }
-        pendingFile.value = {
-            file_name: file.name,
-            mime_type: file.type || 'application/octet-stream',
-            file_data_b64: await fileToBase64(file),
-            clear_file: false,
-        };
-        resStatus.value = extracted.text
-            ? `Extracted ${extracted.text.length} chars locally (${extracted.method}).`
-            : '';
-    } catch (err) {
-        logger.error('ProfilePage.onFileChange', err);
-        resStatus.value = `Could not read "${file.name}": ${err.message}`;
-        store.notify(resStatus.value, 'error');
-    }
-}
-
-function clearFile() {
-    pendingFile.value = { clear_file: true };
-}
-
-async function saveResume() {
-    if (!store.activeProfileId) {
-        resStatus.value = 'Save or select a candidate profile above before creating resume variants.';
-        return;
-    }
-    if (!resForm.title.trim()) {
-        resStatus.value = 'Variant title is required (e.g. "Backend Architecture 2026").';
-        return;
-    }
-    const plain = resForm.plain_text.trim() || [resForm.title.trim(), resForm.summary.trim(), resForm.skills.trim() ? `Skills: ${resForm.skills.trim()}` : ''].filter(Boolean).join('\n\n');
-    savingResume.value = true;
-    try {
         await store.saveResume(
             {
-                id: store.activeResumeId || newId(),
+                id: newId(),
                 profile_id: store.activeProfileId,
-                title: resForm.title.trim(),
-                summary: resForm.summary.trim() || null,
-                plain_text: plain,
-                skills: toStringArray(resForm.skills),
+                title,
+                summary: null,
+                plain_text: text.trim() || `Attached file: ${file.name}`,
+                skills: detectedSkills,
             },
-            pendingFile.value
+            {
+                file_name: file.name,
+                mime_type: file.type || 'application/octet-stream',
+                file_data_b64: b64,
+                clear_file: false,
+            }
         );
-        pendingFile.value = null;
-        resStatus.value = 'Resume variant saved.';
-        store.notify('Resume variant saved.', 'success');
+        selectedResumeId.value = store.activeResumeId || '';
+        store.notify(`Uploaded resume "${title}".`, 'success');
     } catch (err) {
-        logger.error('ProfilePage.saveResume', err);
-        resStatus.value = `Could not save resume variant: ${err.message}`;
-        store.notify(resStatus.value, 'error', 6000);
-    } finally {
-        savingResume.value = false;
+        logger.error('ProfilePage.onFileChange', err);
+        store.notify(`Could not upload "${file.name}": ${err.message}`, 'error');
     }
 }
 
 async function deleteResume() {
-    if (!store.activeResumeId) {
-        resStatus.value = 'Select a saved resume variant before deleting.';
-        return;
-    }
-    if (!confirm('Delete this resume variant?')) return;
+    const target = activeResume.value;
+    if (!target) return;
+    if (!confirm(`Delete resume "${target.title}"?`)) return;
     try {
-        await store.removeResume(store.activeResumeId);
-        resStatus.value = 'Resume variant deleted.';
-        store.notify('Resume variant deleted.', 'info');
+        await store.removeResume(target.id);
+        selectedResumeId.value = store.profileResumes[0]?.id || '';
+        store.notify('Resume deleted.', 'info');
     } catch (err) {
         logger.error('ProfilePage.deleteResume', err);
-        resStatus.value = err.message;
         store.notify(err.message, 'error');
     }
 }
 
-function buildExportPayload(override) {
+async function deleteCoverLetter() {
+    const target = activeCoverLetter.value;
+    if (!target) return;
+    if (!confirm(`Delete cover letter "${target.title}"?`)) return;
+    try {
+        await store.removeCoverLetter(target.id);
+        selectedCoverId.value = store.profileCoverLetters[0]?.id || '';
+        store.notify('Cover letter deleted.', 'info');
+    } catch (err) {
+        logger.error('ProfilePage.deleteCoverLetter', err);
+        store.notify(err.message, 'error');
+    }
+}
+
+function buildExportPayload(r) {
     return {
         profile: store.activeProfile || {},
         templateId: selectedTemplateId.value,
-        resume: override || {
-            title: resForm.title,
-            summary: resForm.summary,
-            plain_text: resForm.plain_text,
-            skills: toStringArray(resForm.skills),
-        },
+        targetPages: targetPages.value,
+        resume: r,
     };
 }
 function doExportPdf(r) {
+    if (!r) return;
     exportResumeAsPdf(buildExportPayload(r), printFrame.value);
 }
 function doExportWord(r) {
+    if (!r) return;
     exportResumeAsWord(buildExportPayload(r));
 }
 function doExportMd(r) {
+    if (!r) return;
     exportResumeAsMarkdown(buildExportPayload(r));
+}
+function doExportCoverPdf(c) {
+    if (!c) return;
+    const vac = c.vacancy_id ? vacById.value.get(c.vacancy_id) : null;
+    exportCoverLetterAsPdf(
+        {
+            profile: store.activeProfile || {},
+            vacancyTitle: vac?.full_position_name || '',
+            companyName: vac ? (store.resolveCompanyLabel(vac) || '') : '',
+            bodyText: c.plain_text || '',
+        },
+        printFrame.value
+    );
+}
+function doExportCoverWord(c) {
+    if (!c) return;
+    const vac = c.vacancy_id ? vacById.value.get(c.vacancy_id) : null;
+    exportCoverLetterAsWord({
+        profile: store.activeProfile || {},
+        vacancyTitle: vac?.full_position_name || '',
+        companyName: vac ? (store.resolveCompanyLabel(vac) || '') : '',
+        bodyText: c.plain_text || '',
+    });
 }
 </script>
