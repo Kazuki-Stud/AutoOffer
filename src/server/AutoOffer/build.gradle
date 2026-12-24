@@ -4,7 +4,7 @@ plugins {
     id 'java'
     id 'jacoco'
     id 'checkstyle'
-    id 'org.springframework.boot' version '4.1.2'
+    id 'org.springframework.boot' version '4.1.3'
     id 'io.spring.dependency-management' version '1.1.7'
 }
 
@@ -36,14 +36,11 @@ configurations {
 
 repositories {
     mavenCentral()
-    // Раскомментируйте только если релизная версия Lombok ещё не поддерживает JDK 26:
-    // maven { url = 'https://projectlombok.org/edge-releases' }
 }
 
 ext {
-    // Проверьте последнюю версию с поддержкой JDK 26 на projectlombok.org/download
-    // (для edge-репозитория: 'edge-SNAPSHOT')
     lombokVersion = '1.18.42'
+    set('tomcat.version', '11.0.29')
 }
 
 dependencies {
@@ -53,29 +50,37 @@ dependencies {
     annotationProcessor springBootBom
     testImplementation springBootBom
 
+    constraints {
+        implementation('org.apache.tomcat.embed:tomcat-embed-core:11.0.29') {
+            because 'CVE-2026-118028'
+        }
+        implementation('org.apache.tomcat.embed:tomcat-embed-el:11.0.29') {
+            because 'align embedded Tomcat artifacts with 11.0.29'
+        }
+        implementation('org.apache.tomcat.embed:tomcat-embed-websocket:11.0.29') {
+            because 'align embedded Tomcat artifacts with 11.0.29'
+        }
+    }
+
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
-implementation 'org.springframework.boot:spring-boot-starter-cache'
-implementation 'org.springframework.boot:spring-boot-starter-data-redis'
+    implementation 'org.springframework.boot:spring-boot-starter-cache'
+    implementation 'org.springframework.boot:spring-boot-starter-data-redis'
 
     implementation 'org.springframework.boot:spring-boot-starter-liquibase'
     implementation 'org.postgresql:postgresql'
 
-    // Prometheus metrics (/actuator/prometheus)
     runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
 
-    // OpenAPI / Swagger UI
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.5'
 
-    // JWT для администраторов
     implementation 'io.jsonwebtoken:jjwt-api:0.12.6'
     runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.12.6'
     runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.12.6'
 
-    // Структурированные JSON-логи в stdout для Docker/production
     implementation 'net.logstash.logback:logstash-logback-encoder:8.0'
 
     compileOnly "org.projectlombok:lombok:${lombokVersion}"
@@ -132,24 +137,24 @@ tasks.named('jacocoTestCoverageVerification') {
         if (xmlFile.exists()) {
             def factory = javax.xml.parsers.DocumentBuilderFactory.newInstance()
             factory.setFeature('http://apache.org/xml/features/nonvalidating/load-external-dtd', false)
-                def doc = factory.newDocumentBuilder().parse(xmlFile)
-                def children = doc.documentElement.childNodes
-                for (int i = 0; i < children.length; i++) {
-                    def node = children.item(i)
-                    if (node.nodeName == 'counter') {
-                        def type = node.attributes.getNamedItem('type')?.nodeValue
-                        if (type == 'LINE' || type == 'BRANCH') {
-                            long missed = node.attributes.getNamedItem('missed').nodeValue as long
-                            long covered = node.attributes.getNamedItem('covered').nodeValue as long
-                            long total = missed + covered
-                            double pct = total > 0 ? (covered * 100.0d / total) : 0.0d
-                            println String.format('JaCoCo %s coverage: %d/%d (%.2f%%)', type, covered, total, pct)
-                        }
+            def doc = factory.newDocumentBuilder().parse(xmlFile)
+            def children = doc.documentElement.childNodes
+            for (int i = 0; i < children.length; i++) {
+                def node = children.item(i)
+                if (node.nodeName == 'counter') {
+                    def type = node.attributes.getNamedItem('type')?.nodeValue
+                    if (type == 'LINE' || type == 'BRANCH') {
+                        long missed = node.attributes.getNamedItem('missed').nodeValue as long
+                        long covered = node.attributes.getNamedItem('covered').nodeValue as long
+                        long total = missed + covered
+                        double pct = total > 0 ? (covered * 100.0d / total) : 0.0d
+                        println String.format('JaCoCo %s coverage: %d/%d (%.2f%%)', type, covered, total, pct)
                     }
                 }
             }
         }
     }
+}
 
 tasks.named('check') {
     dependsOn tasks.named('jacocoTestCoverageVerification')

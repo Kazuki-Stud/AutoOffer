@@ -24,8 +24,10 @@ import {
     isUrlBlacklisted,
     listAiCallHistory,
     listCustomAnswers,
+    LOCAL_SERVER_URL,
     newId,
     nowIso,
+    PROD_SERVER_URL,
     recordAiConsent,
     removeBlacklistByUrl,
     removeBlacklistEntry,
@@ -126,6 +128,7 @@ export const useAppStore = defineStore('app', {
         selectorElementTypes: [],
         profiles: [],
         profileResumes: [],
+        profileCoverLetters: [],
         jobs: [],
         autoapplyJobs: [],
         blacklist: [],
@@ -135,12 +138,14 @@ export const useAppStore = defineStore('app', {
         aiHistory: [],
         aiConsent: { consented: false, givenAt: null },
 
-        activeProfileId: null,
+        activeProfileId: localStorage.getItem('ao_active_profile_id') || null,
         activeResumeId: null,
         storageWeight: { bytes: 0, formatted: '0 KB' },
 
         settings: {
-            server_base_url: 'http://localhost:8080',
+            server_base_url: typeof window !== 'undefined' && window.location?.protocol === 'https:'
+                ? PROD_SERVER_URL
+                : LOCAL_SERVER_URL,
             private_use_only: false,
             use_backend_ai: true,
             auto_sync_pwa_on_grab: true,
@@ -339,6 +344,76 @@ export const useAppStore = defineStore('app', {
                 this.syncStatusType = 'error';
                 this.notify(`Could not auto-sync vacancies from extension: ${err.message}`, 'warning');
                 return false;
+            }
+        },
+
+        async syncVacanciesFromServer({ fieldsMode = 'all' } = {}) {
+            const base = (
+                this.settings.server_base_url ||
+                (typeof window !== 'undefined' && window.location?.protocol === 'https:' ? PROD_SERVER_URL : LOCAL_SERVER_URL)
+            ).replace(/\/+$/, '');
+            this.syncStatusText = 'Syncing vacancies from server...';
+            this.syncStatusType = 'active';
+            try {
+                await this.syncRegistryFromServer().catch((err) => {
+                    logger.warn('appStore.syncVacanciesFromServer', 'Registry sync skipped', err);
+                });
+                const page = await requestJson(
+                    `${base}/api/vacancies?page=0&size=100`,
+                    {},
+                    { timeoutMs: 8000, notifyOnError: false }
+                );
+                const content = Array.isArray(page?.content) ? page.content : [];
+                const [platforms, currencies, levels, workFormats, employmentTypes] = await Promise.all([
+                    db.platforms_dict.toArray(),
+                    db.currencies_dict.toArray(),
+                    db.levels_dict.toArray(),
+                    db.work_formats_dict.toArray(),
+                    db.employment_types_dict.toArray(),
+                ]);
+                const platIdByCode = new Map(platforms.map((p) => [p.code?.toLowerCase(), p.id]));
+                const curIdByCode = new Map(currencies.map((c) => [c.code?.toUpperCase(), c.id]));
+                const lvlIdByName = new Map(levels.map((l) => [l.name?.toLowerCase(), l.id]));
+                const wfIdByName = new Map(workFormats.map((w) => [w.name?.toLowerCase(), w.id]));
+                const empIdByName = new Map(employmentTypes.map((e) => [e.name?.toLowerCase(), e.id]));
+
+                const mapped = content.map((v) => {
+                    const addressParts = [v.cityName, v.countryName].filter(Boolean);
+                    return {
+                        id: v.id,
+                        platform_id: v.platformCode ? (platIdByCode.get(v.platformCode.toLowerCase()) || null) : null,
+                        source_host: v.platformCode || null,
+                        full_position_name: fieldsMode === 'minimum' ? (v.fullPositionName || 'Untitled Position') : (v.fullPositionName || v.positionName || 'Untitled Position'),
+                        company_name: v.companyName || null,
+                        address: addressParts.length ? addressParts.join(', ') : null,
+                        salary_from: v.salaryFrom != null ? Number(v.salaryFrom) : null,
+                        salary_to: v.salaryTo != null ? Number(v.salaryTo) : null,
+                        currency_id: v.currencyCode ? (curIdByCode.get(v.currencyCode.toUpperCase()) || null) : null,
+                        level_id: v.levelName ? (lvlIdByName.get(v.levelName.toLowerCase()) || null) : null,
+                        work_format_id: v.workFormat ? (wfIdByName.get(v.workFormat.toLowerCase()) || null) : null,
+                        employment_type_id: v.employmentType ? (empIdByName.get(v.employmentType.toLowerCase()) || null) : null,
+                        url: v.url,
+                        description: fieldsMode === 'minimum' ? null : (v.description || null),
+                        posted_at: v.createdAt || null,
+                        sync_level: v.storageLevel || 'url_only',
+                        source: 'auto',
+                        created_at: v.createdAt,
+                        updated_at: v.updatedAt || v.createdAt,
+                    };
+                });
+
+                await mirrorVacanciesToLocalDb(mapped, { pruneRemoved: false });
+                await this.refreshDisplay();
+                this.syncStatusText = `Synced ${mapped.length} vacancies from server.`;
+                this.syncStatusType = 'success';
+                this.notify(this.syncStatusText, 'success');
+                return mapped.length;
+            } catch (err) {
+                logger.error('appStore.syncVacanciesFromServer', err);
+                this.syncStatusText = `Server sync failed: ${err.message}`;
+                this.syncStatusType = 'error';
+                this.notify(this.syncStatusText, 'error', 6000);
+                throw err;
             }
         },
 
@@ -737,7 +812,7 @@ export const useAppStore = defineStore('app', {
                 try {
                     this.profiles = await callExtension('get_profiles');
                     this.ensureSelectedProfile();
-                    await this.loadResumes();
+                    await Promise.all([this.loadResumes(), this.loadCoverLetters()]);
                     return;
             } catch (err) {
                 logger.warn('appStore.loadProfiles', 'Extension profile load failed; using local cache', err);
@@ -770,13 +845,74 @@ export const useAppStore = defineStore('app', {
             }
             this.profiles = out;
             this.ensureSelectedProfile();
-            await this.loadResumes();
+            await Promise.all([this.loadResumes(), this.loadCoverLetters()]);
         },
 
         ensureSelectedProfile() {
-            if (this.activeProfileId && this.profiles.some((p) => p.profile_id === this.activeProfileId)) return;
+            if (this.activeProfileId && this.profiles.some((p) => p.profile_id === this.activeProfileId)) {
+                localStorage.setItem('ao_active_profile_id', this.activeProfileId);
+                return;
+            }
+            const storedId = localStorage.getItem('ao_active_profile_id');
+            if (storedId && this.profiles.some((p) => p.profile_id === storedId)) {
+                this.activeProfileId = storedId;
+                return;
+            }
             const def = this.profiles.find((p) => p.is_default) || this.profiles[0];
             this.activeProfileId = def?.profile_id || null;
+            if (this.activeProfileId) {
+                localStorage.setItem('ao_active_profile_id', this.activeProfileId);
+            }
+        },
+
+        async setActiveProfile(profileId) {
+            this.activeProfileId = profileId || null;
+            if (this.activeProfileId) {
+                localStorage.setItem('ao_active_profile_id', this.activeProfileId);
+            } else {
+                localStorage.removeItem('ao_active_profile_id');
+            }
+            this.activeResumeId = null;
+            await Promise.all([
+                this.loadResumes(),
+                this.loadCoverLetters(),
+                this.loadCustomAnswers(this.activeProfileId),
+            ]);
+        },
+
+        getProfileApplyDefaults(profileId) {
+            if (!profileId) return {};
+            try {
+                const all = JSON.parse(localStorage.getItem('ao_profile_apply_defaults') || '{}');
+                return (all && typeof all[profileId] === 'object' && all[profileId]) ? all[profileId] : {};
+            } catch {
+                return {};
+            }
+        },
+
+        saveProfileApplyDefaults(profileId, patch = {}) {
+            if (!profileId) return {};
+            try {
+                const all = JSON.parse(localStorage.getItem('ao_profile_apply_defaults') || '{}');
+                const nextForProfile = { ...(all[profileId] || {}), ...patch };
+                all[profileId] = nextForProfile;
+                localStorage.setItem('ao_profile_apply_defaults', JSON.stringify(all));
+                return nextForProfile;
+            } catch {
+                return {};
+            }
+        },
+
+        clearProfileApplyDefaults(profileId, keys = []) {
+            if (!profileId || !Array.isArray(keys) || !keys.length) return;
+            try {
+                const all = JSON.parse(localStorage.getItem('ao_profile_apply_defaults') || '{}');
+                if (!all[profileId]) return;
+                for (const k of keys) delete all[profileId][k];
+                localStorage.setItem('ao_profile_apply_defaults', JSON.stringify(all));
+            } catch {
+                // ignore storage errors
+            }
         },
 
         async saveProfile(payload) {
@@ -815,6 +951,9 @@ export const useAppStore = defineStore('app', {
                 }
                 this.activeProfileId = profileId;
             }
+            if (this.activeProfileId) {
+                localStorage.setItem('ao_active_profile_id', this.activeProfileId);
+            }
             await this.loadProfiles();
             await this.refreshDisplay();
         },
@@ -824,6 +963,18 @@ export const useAppStore = defineStore('app', {
             else {
                 await deleteProfileCascade(profileId);
                 await ensureDefaultProfile();
+            }
+            if (localStorage.getItem('ao_active_profile_id') === profileId) {
+                localStorage.removeItem('ao_active_profile_id');
+            }
+            try {
+                const all = JSON.parse(localStorage.getItem('ao_profile_apply_defaults') || '{}');
+                if (all[profileId]) {
+                    delete all[profileId];
+                    localStorage.setItem('ao_profile_apply_defaults', JSON.stringify(all));
+                }
+            } catch {
+                // ignore storage errors
             }
             this.activeProfileId = null;
             this.activeResumeId = null;
@@ -865,6 +1016,15 @@ export const useAppStore = defineStore('app', {
         async saveResume(payload, pendingFile) {
             const profileId = payload.profile_id || this.activeProfileId || (await ensureDefaultProfile()).id;
             this.activeProfileId = profileId;
+            const targetFileName = pendingFile?.file_name ? String(pendingFile.file_name).trim().toLowerCase() : null;
+            const targetTitle = payload.title ? String(payload.title).trim().toLowerCase() : null;
+            const duplicates = this.profileResumes.filter((r) => r.profile_id === profileId && r.id !== payload.id);
+            if (targetFileName && duplicates.some((r) => r.file_name && r.file_name.trim().toLowerCase() === targetFileName)) {
+                throw new Error(`A resume with file "${pendingFile.file_name}" already exists for this profile.`);
+            }
+            if (!payload.id && targetTitle && duplicates.some((r) => r.title && r.title.trim().toLowerCase() === targetTitle)) {
+                throw new Error(`A resume named "${payload.title}" already exists for this profile.`);
+            }
             if (this.isExtensionConnected) {
                 const saved = await callExtension('save_resume', { resume: { ...payload, profile_id: profileId, ...(pendingFile || {}) } });
                 this.activeResumeId = saved.id;
@@ -908,6 +1068,36 @@ export const useAppStore = defineStore('app', {
             else await deleteResume(resumeId);
             this.activeResumeId = null;
             await this.loadResumes();
+            await this.refreshDisplay();
+        },
+
+        async loadCoverLetters() {
+            if (!this.activeProfileId) {
+                this.profileCoverLetters = [];
+                return;
+            }
+            if (this.isExtensionConnected) {
+                try {
+                    const list = await callExtension('get_cover_letters', { profileId: this.activeProfileId });
+                    this.profileCoverLetters = Array.isArray(list)
+                        ? list.toSorted((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
+                        : [];
+                    return;
+                } catch (err) {
+                    logger.warn('appStore.loadCoverLetters', 'Extension cover letters load failed; using local cache', err);
+                }
+            }
+            const rows = await db.cover_letters.where('profile_id').equals(this.activeProfileId).toArray();
+            rows.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+            this.profileCoverLetters = rows;
+        },
+
+        async removeCoverLetter(coverLetterId) {
+            await db.transaction('rw', [db.cover_letters, db.applications], async () => {
+                await db.applications.where('cover_letter_id').equals(coverLetterId).modify({ cover_letter_id: null });
+                await db.cover_letters.delete(coverLetterId);
+            });
+            await this.loadCoverLetters();
             await this.refreshDisplay();
         },
 
@@ -984,8 +1174,11 @@ export const useAppStore = defineStore('app', {
                     logger.warn('appStore.loadSettings', 'Extension settings load failed; using local cache', err);
                 }
             }
+            const fallbackServerUrl = (typeof window !== 'undefined' && window.location?.protocol === 'https:')
+                ? PROD_SERVER_URL
+                : LOCAL_SERVER_URL;
             this.settings = {
-                server_base_url: (await getSetting('server_base_url')) || 'http://localhost:8080',
+                server_base_url: (await getSetting('server_base_url')) || fallbackServerUrl,
                 private_use_only: Boolean(await getSetting('private_use_only')),
                 use_backend_ai: (await getSetting('use_backend_ai')) !== false,
                 auto_sync_pwa_on_grab: (await getSetting('auto_sync_pwa_on_grab')) !== false,

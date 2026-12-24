@@ -37,11 +37,23 @@
                         <button type="button" class="view-mode-btn" :class="{ active: layout === 'grid' }" @click="setLayout('grid')">Grid</button>
                         <button type="button" class="view-mode-btn" :class="{ active: layout === 'list' }" @click="setLayout('list')">List</button>
                     </div>
-                    <button type="button" class="secondary-btn" :disabled="store.loading" @click="store.refreshDisplay()">
-                        {{ store.loading ? 'Refreshing...' : 'Refresh' }}
+                    <button
+                        type="button"
+                        class="vacancy-icon-btn"
+                        :class="{ 'is-spinning': store.loading }"
+                        :disabled="store.loading"
+                        aria-label="Refresh vacancies"
+                        title="Refresh"
+                        @click="store.refreshDisplay()"
+                    >
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="23 4 23 10 17 10" />
+                            <polyline points="1 20 1 14 7 14" />
+                            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                        </svg>
                     </button>
-                    <button type="button" class="primary-btn" @click="openAddVacancy">
-                        + Add Vacancy
+                    <button type="button" class="primary-btn" aria-label="Add Vacancy" @click="openAddVacancy">
+                        + Add
                     </button>
                 </div>
             </div>
@@ -191,7 +203,9 @@
                             title="Add OR (|) separator"
                             @click="insertOrSeparator"
                         >
-                            |
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+                                <path d="M12 5v14" />
+                            </svg>
                         </button>
                     </div>
                     <div v-if="skillNoMatchMsg" class="skill-nomatch-msg" role="status">{{ skillNoMatchMsg }}</div>
@@ -357,16 +371,6 @@
                             </a>
                         </div>
                         <div class="vacancy-footer-actions">
-                            <select
-                                class="form-select ao-select-compact vacancy-status-select"
-                                :value="store.applicationsByVacancy.get(item.id)?.status || ''"
-                                aria-label="Application status"
-                                @click.stop
-                                @change="store.upsertVacancyStatus(item.id, $event.target.value)"
-                            >
-                                <option value="">Not Applied</option>
-                                <option v-for="st in APPLICATION_STATUSES" :key="st" :value="st">{{ st }}</option>
-                            </select>
                             <button type="button" class="primary-btn vacancy-apply-btn" @click.stop="openReviewApply(item)">
                                 Review &amp; Apply
                             </button>
@@ -378,8 +382,8 @@
                 <h3>No Vacancies Stored</h3>
                 <p>No vacancies currently match your filters. Add one manually or open Settings to import from your extension.</p>
                 <div class="empty-state-actions">
-                    <button type="button" class="primary-btn" @click="openAddVacancy">+ Add Vacancy Manually</button>
-                    <router-link to="/settings" class="secondary-btn ao-nav-link">Go to Settings</router-link>
+                    <button type="button" class="primary-btn" aria-label="Add Vacancy Manually" @click="openAddVacancy">+ Add</button>
+                    <router-link to="/settings" class="secondary-btn ao-nav-link">Settings</router-link>
                 </div>
             </div>
         </section>
@@ -398,8 +402,19 @@
                 >
                     {{ probingBulk ? 'Probing...' : `Probe Forms (${selectedIds.size})` }}
                 </button>
-                <button type="button" class="clear-button" @click="openBulkDeleteConfirm">
-                    Delete Selected
+                <button
+                    type="button"
+                    class="vacancy-icon-btn vacancy-icon-btn--danger"
+                    aria-label="Delete Selected"
+                    title="Delete Selected"
+                    @click="openBulkDeleteConfirm"
+                >
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="3 6 5 6 21 6" />
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                        <line x1="10" y1="11" x2="10" y2="17" />
+                        <line x1="14" y1="11" x2="14" y2="17" />
+                    </svg>
                 </button>
                 <button type="button" class="secondary-btn" @click="clearSelection">
                     Clear
@@ -432,8 +447,8 @@
                 </div>
                 <div class="ao-modal-footer">
                     <button type="button" class="secondary-btn" @click="bulkDeleteConfirmOpen = false">Cancel</button>
-                    <button type="button" class="primary-btn" :disabled="bulkDeleting" @click="confirmBulkDelete">
-                        {{ bulkDeleting ? 'Deleting...' : 'Delete Selected' }}
+                    <button type="button" class="primary-btn" :disabled="bulkDeleting" aria-label="Delete Selected" @click="confirmBulkDelete">
+                        {{ bulkDeleting ? 'Deleting...' : 'Delete' }}
                     </button>
                 </div>
             </div>

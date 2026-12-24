@@ -171,11 +171,12 @@ for (const vp of MODAL_VIEWPORTS) {
             await page.getByRole('button', { name: 'Save Profile Changes' }).click();
             await expect(page.locator('.profile-actions-bar .status-msg').first()).not.toBeEmpty();
 
-            await page.locator('#res-title').fill('Backend Resume');
-            await page.locator('#res-skills').fill('Java, PostgreSQL, Docker');
-            await page.locator('#res-text').fill('Experienced Java and PostgreSQL developer.');
-            await page.getByRole('button', { name: 'Save Resume Variant' }).click();
-            await expect(page.locator('.resume-variant-card').first()).toContainText('Backend Resume');
+            await page.locator('input[aria-label="Upload resume file"]').setInputFiles({
+                name: 'Backend-Resume.txt',
+                mimeType: 'text/plain',
+                buffer: Buffer.from('Experienced Java, PostgreSQL, and Docker developer.'),
+            });
+            await expect(page.locator('.doc-carousel-title')).toContainText('Backend-Resume');
 
             await page.getByRole('link', { name: 'Settings', exact: true }).click();
             await page.locator('#ai-key').fill('sk-test-e2e-key');
@@ -239,15 +240,15 @@ for (const vp of MODAL_VIEWPORTS) {
         await page.locator('.vacancy-detail-actions').getByRole('link', { name: 'Review & Apply' }).click();
         await expect(page).toHaveURL(/#\/apply\//);
 
-        // 2. ReviewApplyPage layout check (no horizontal overflow)
-        await expect(page.getByRole('heading', { name: 'Review & Apply Workspace' })).toBeVisible();
+        await expect(page.locator('.apply-vacancy-title')).toBeVisible();
         const applyOverflow = await page.evaluate(
             () => document.documentElement.scrollWidth > window.innerWidth
         );
         expect(applyOverflow, `ReviewApplyPage caused horizontal overflow on ${vp.name}`).toBe(false);
 
-        // 3. AiConsentModal triggered from Run Matcher, layout check, and Cancel
-        await page.getByRole('button', { name: 'Run Matcher' }).click();
+        // 3. Step 2 (Match & Tailor) & AiConsentModal triggered from Run AI Match
+        await page.locator('button[data-step="2"]').click();
+        await page.getByRole('button', { name: 'Run AI Match' }).click();
         const consentCard = page.locator('.ao-modal-card').filter({ hasText: 'GDPR AI Data Processing Consent' });
         const consentCancelBtn = consentCard.getByRole('button', { name: 'Cancel' });
         await assertModalFitsViewport(page, consentCard, consentCancelBtn, vp, `AiConsentModal (${vp.name})`);

@@ -3,7 +3,6 @@
         <div class="pwa-card">
             <div class="card-header-bar">
                 <h2>{{ editingJobId ? `Edit Job: ${form.title}` : 'Create Automation Job' }}</h2>
-                <span class="tag-status">{{ store.sourceTagLabel }}</span>
             </div>
             <div class="profile-grid">
                 <div class="form-field">
@@ -62,10 +61,10 @@
                 </div>
             </div>
             <div class="profile-actions-bar">
-                <button type="button" class="primary-btn" :disabled="saving" @click="onSave">
-                    {{ saving ? 'Saving...' : 'Save Job' }}
+                <button type="button" class="primary-btn" :disabled="saving" aria-label="Save Job" @click="onSave">
+                    {{ saving ? 'Saving...' : 'Save' }}
                 </button>
-                <button v-if="editingJobId" type="button" class="secondary-btn" @click="resetForm">Cancel Edit</button>
+                <button v-if="editingJobId" type="button" class="secondary-btn" aria-label="Cancel Edit" @click="resetForm">Cancel</button>
                 <span class="status-msg">{{ statusMsg }}</span>
             </div>
         </div>
@@ -73,7 +72,6 @@
         <div class="pwa-card">
             <div class="card-header-bar">
                 <h2>Saved Automation Jobs</h2>
-                <span class="tag-status">{{ store.jobs.length }} jobs</span>
             </div>
             <div class="jobs-list">
                 <div v-if="store.loading && !store.jobs.length" class="ao-skeleton"></div>
@@ -89,7 +87,20 @@
                     </div>
                     <div class="job-row-actions">
                         <button type="button" class="secondary-btn" @click="editJob(j)">Edit</button>
-                        <button type="button" class="clear-button" @click="deleteJob(j)">Delete</button>
+                        <button
+                            type="button"
+                            class="vacancy-icon-btn vacancy-icon-btn--danger"
+                            aria-label="Delete job"
+                            title="Delete job"
+                            @click="deleteJob(j)"
+                        >
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="3 6 5 6 21 6" />
+                                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                                <line x1="10" y1="11" x2="10" y2="17" />
+                                <line x1="14" y1="11" x2="14" y2="17" />
+                            </svg>
+                        </button>
                     </div>
                 </div>
             </div>
@@ -99,9 +110,18 @@
             <div class="card-header-bar">
                 <h2>AutoApply Queue &amp; Scheduled Batches</h2>
                 <div class="header-actions">
-                    <span class="tag-status">{{ store.autoapplyJobs.length }} batch{{ store.autoapplyJobs.length === 1 ? '' : 'es' }}</span>
-                    <button type="button" class="secondary-btn btn-xs" @click="store.loadAutoApplyJobs()">
-                        Refresh Queue
+                    <button
+                        type="button"
+                        class="vacancy-icon-btn"
+                        aria-label="Refresh Queue"
+                        title="Refresh Queue"
+                        @click="store.loadAutoApplyJobs()"
+                    >
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="23 4 23 10 17 10" />
+                            <polyline points="1 20 1 14 7 14" />
+                            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                        </svg>
                     </button>
                 </div>
             </div>
@@ -153,9 +173,22 @@
                                 class="secondary-btn btn-xs"
                                 @click="toggleBatchExpand(batch.id)"
                             >
-                                {{ expandedBatches.has(batch.id) ? 'Hide Details' : 'Details' }}
+                                {{ expandedBatches.has(batch.id) ? 'Hide' : 'Details' }}
                             </button>
-                            <button type="button" class="clear-button btn-xs" @click="deleteAutoApplyBatch(batch)">Delete</button>
+                            <button
+                                type="button"
+                                class="vacancy-icon-btn vacancy-icon-btn--danger"
+                                aria-label="Delete batch"
+                                title="Delete batch"
+                                @click="deleteAutoApplyBatch(batch)"
+                            >
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polyline points="3 6 5 6 21 6" />
+                                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                                    <line x1="10" y1="11" x2="10" y2="17" />
+                                    <line x1="14" y1="11" x2="14" y2="17" />
+                                </svg>
+                            </button>
                         </div>
                     </div>
 
@@ -375,7 +408,6 @@
         <div class="pwa-card">
             <div class="card-header-bar">
                 <h2>Saved Custom Form Answers</h2>
-                <span class="tag-status">{{ store.customAnswers.length }} rules</span>
             </div>
             <div v-if="!store.customAnswers.length" class="status-msg">
                 No custom form answers saved yet. Probe any vacancy form to map recurring questions once and reuse them across applications.
@@ -388,8 +420,19 @@
                             Answer: <strong>{{ ans.answer_value }}</strong> · Type: {{ ans.field_type }}
                         </div>
                     </div>
-                    <button type="button" class="clear-button btn-xs" @click="store.removeCustomAnswer(ans.id)">
-                        Delete
+                    <button
+                        type="button"
+                        class="vacancy-icon-btn vacancy-icon-btn--danger"
+                        aria-label="Delete rule"
+                        title="Delete rule"
+                        @click="store.removeCustomAnswer(ans.id)"
+                    >
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="3 6 5 6 21 6" />
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                            <line x1="10" y1="11" x2="10" y2="17" />
+                            <line x1="14" y1="11" x2="14" y2="17" />
+                        </svg>
                     </button>
                 </div>
             </div>

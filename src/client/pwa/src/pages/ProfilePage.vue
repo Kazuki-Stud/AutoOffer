@@ -2,70 +2,140 @@
     <div class="pwa-view">
         <div class="pwa-card">
             <div class="card-header-bar">
-                <h2>Candidate Profiles</h2>
-                <span class="tag-status">{{ store.sourceTagLabel }}</span>
-            </div>
-            <div class="profile-toolbar">
-                <select v-model="selectedProfileId" class="form-select" aria-label="Select candidate profile" @change="onSelectProfile">
-                    <option v-for="p in store.profiles" :key="p.profile_id" :value="p.profile_id">
-                        {{ p.profile_name || `${p.first_name} ${p.last_name}`.trim() || 'Profile' }}{{ p.is_default ? ' · Default' : '' }}
-                    </option>
-                </select>
-                <button type="button" class="secondary-btn" @click="newProfile">+ New Profile</button>
-                <button type="button" class="clear-button" @click="deleteProfile">Delete Profile</button>
-            </div>
-            <div class="profile-grid">
-                <div class="form-field">
-                    <label for="prof-label">Profile Label</label>
-                    <input id="prof-label" v-model="profForm.profile_name" type="text" placeholder="e.g. Backend Profile" />
-                </div>
-                <div class="form-field">
-                    <label>Default Profile</label>
-                    <label class="inline-check">
-                        <input v-model="profForm.is_default" type="checkbox" />
-                        <span>Use as default profile</span>
-                    </label>
-                </div>
-                <div class="form-field">
-                    <label for="prof-first">First Name</label>
-                    <input id="prof-first" v-model="profForm.first_name" type="text" placeholder="First Name" />
-                </div>
-                <div class="form-field">
-                    <label for="prof-last">Last Name</label>
-                    <input id="prof-last" v-model="profForm.last_name" type="text" placeholder="Last Name" />
-                </div>
-                <div class="form-field">
-                    <label for="prof-email">Email Address</label>
-                    <input id="prof-email" v-model="profForm.email" type="email" placeholder="user@example.com" />
-                </div>
-                <div class="form-field">
-                    <label for="prof-phone">Phone Number</label>
-                    <input id="prof-phone" v-model="profForm.phone" type="tel" placeholder="+370 600 00000" />
-                </div>
-                <div class="form-field full-width">
-                    <label for="prof-loc">Location</label>
-                    <input id="prof-loc" v-model="profForm.location" type="text" placeholder="Vilnius, Lithuania" />
-                </div>
-                <div class="form-field full-width">
-                    <label for="prof-roles">Target Roles</label>
-                    <input id="prof-roles" v-model="profForm.roles" type="text" placeholder="Backend Developer, Java Developer" />
-                </div>
-                <div class="form-field">
-                    <label for="prof-locs">Preferred Search Locations</label>
-                    <input id="prof-locs" v-model="profForm.locations" type="text" placeholder="Remote, Vilnius" />
-                </div>
-                <div class="form-field">
-                    <label for="prof-kw">Preferred Search Keywords</label>
-                    <input id="prof-kw" v-model="profForm.keywords" type="text" placeholder="Spring Boot, PostgreSQL" />
-                </div>
-                <div class="form-field full-width">
-                    <label for="prof-links">Portfolio &amp; Profile Links</label>
-                    <textarea id="prof-links" v-model="profForm.links" rows="2" placeholder="https://github.com/..., https://linkedin.com/in/..."></textarea>
+                <h2>Profiles</h2>
+                <div class="ai-letter-actions">
+                    <button
+                        v-if="!isCreatingNew"
+                        type="button"
+                        class="secondary-btn btn-xs"
+                        aria-label="New profile"
+                        @click="newProfile"
+                    >
+                        + New
+                    </button>
+                    <button
+                        v-else
+                        type="button"
+                        class="secondary-btn btn-xs"
+                        @click="cancelNewProfile"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        v-if="!isCreatingNew"
+                        type="button"
+                        class="vacancy-icon-btn vacancy-icon-btn--danger"
+                        :disabled="store.profiles.length <= 1"
+                        aria-label="Delete profile"
+                        :title="store.profiles.length <= 1 ? 'Create another profile before deleting' : 'Delete profile'"
+                        @click="deleteProfile"
+                    >
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="3 6 5 6 21 6" />
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                            <line x1="10" y1="11" x2="10" y2="17" />
+                            <line x1="14" y1="11" x2="14" y2="17" />
+                        </svg>
+                    </button>
                 </div>
             </div>
+
+            <div
+                class="profile-carousel"
+                @touchstart.passive="onProfileTouchStart"
+                @touchend.passive="onProfileTouchEnd"
+            >
+                <div class="profile-carousel-bar">
+                    <button
+                        v-if="profileSlideCount > 1"
+                        type="button"
+                        class="profile-carousel-nav-btn"
+                        aria-label="Previous profile"
+                        @click="prevProfileSlide"
+                    >
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="m15 18-6-6 6-6" />
+                        </svg>
+                    </button>
+
+                    <div class="profile-carousel-slide-info">
+                        <strong class="profile-carousel-title">{{ activeSlideTitle }}</strong>
+                        <span v-if="isCreatingNew" class="ao-pill" data-status="basic">Unsaved Draft</span>
+                        <span v-else-if="currentSlideProfile?.is_default" class="ao-pill" data-status="complete">Default</span>
+                        <span v-if="profileSlideCount > 1" class="doc-carousel-counter">
+                            {{ activeProfileSlideIndex + 1 }} / {{ profileSlideCount }}
+                        </span>
+                    </div>
+
+                    <button
+                        v-if="profileSlideCount > 1"
+                        type="button"
+                        class="profile-carousel-nav-btn"
+                        aria-label="Next profile"
+                        @click="nextProfileSlide"
+                    >
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="m9 18 6-6-6-6" />
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="profile-grid">
+                    <div class="form-field">
+                        <label for="prof-label">Profile Label</label>
+                        <input id="prof-label" v-model="profForm.profile_name" type="text" placeholder="e.g. Backend Profile" />
+                    </div>
+                    <div class="form-field">
+                        <label>Default Profile</label>
+                        <label class="inline-check">
+                            <input v-model="profForm.is_default" type="checkbox" />
+                            <span>Use as default profile</span>
+                        </label>
+                    </div>
+                    <div class="form-field">
+                        <label for="prof-first">First Name</label>
+                        <input id="prof-first" v-model="profForm.first_name" type="text" placeholder="First Name" />
+                    </div>
+                    <div class="form-field">
+                        <label for="prof-last">Last Name</label>
+                        <input id="prof-last" v-model="profForm.last_name" type="text" placeholder="Last Name" />
+                    </div>
+                    <div class="form-field">
+                        <label for="prof-email">Email Address</label>
+                        <input id="prof-email" v-model="profForm.email" type="email" placeholder="user@example.com" />
+                    </div>
+                    <div class="form-field">
+                        <label for="prof-phone">Phone Number</label>
+                        <input id="prof-phone" v-model="profForm.phone" type="tel" placeholder="+370 600 00000" />
+                    </div>
+                    <div class="form-field full-width">
+                        <label for="prof-loc">Location</label>
+                        <input id="prof-loc" v-model="profForm.location" type="text" placeholder="Vilnius, Lithuania" />
+                    </div>
+                    <div class="form-field full-width">
+                        <label for="prof-links">Portfolio &amp; Profile Links</label>
+                        <textarea id="prof-links" v-model="profForm.links" rows="2" placeholder="https://github.com/..., https://linkedin.com/in/..."></textarea>
+                    </div>
+                </div>
+
+                <div v-if="profileSlideCount > 1" class="profile-carousel-dots" role="tablist" aria-label="Select profile">
+                    <button
+                        v-for="(slide, idx) in profileSlides"
+                        :key="slide.key"
+                        type="button"
+                        role="tab"
+                        class="doc-carousel-dot"
+                        :class="{ active: idx === activeProfileSlideIndex }"
+                        :aria-selected="idx === activeProfileSlideIndex ? 'true' : 'false'"
+                        :aria-label="`Profile ${idx + 1} of ${profileSlideCount}: ${slide.label}`"
+                        @click="goToProfileSlide(idx)"
+                    ></button>
+                </div>
+            </div>
+
             <div class="profile-actions-bar">
-                <button type="button" class="primary-btn" :disabled="savingProfile" @click="saveProfile">
-                    {{ savingProfile ? 'Saving...' : 'Save Profile Changes' }}
+                <button type="button" class="primary-btn" :disabled="savingProfile" aria-label="Save Profile Changes" @click="saveProfile">
+                    {{ savingProfile ? 'Saving...' : 'Save' }}
                 </button>
                 <span class="status-msg">{{ profStatus }}</span>
             </div>
@@ -73,81 +143,101 @@
 
         <div class="pwa-card">
             <div class="card-header-bar">
-                <h2>Resume Variants</h2>
-                <span class="tag-status">{{ store.profileResumes.length }} variant{{ store.profileResumes.length === 1 ? '' : 's' }}</span>
-            </div>
-            <div class="resume-variants-list">
-                <div v-if="store.loading && !store.profileResumes.length" class="ao-skeleton"></div>
-                <div v-else-if="!store.profileResumes.length" class="status-msg">No resume variants yet for this profile.</div>
-                <div
-                    v-for="r in store.profileResumes"
-                    :key="r.id"
-                    class="resume-variant-card"
-                    :class="{ active: r.id === store.activeResumeId }"
-                    @click="selectResume(r.id)"
-                >
-                    <div class="resume-variant-title">
-<button type="button" class="resume-variant-title-btn" @click.stop="selectResume(r.id)">
-{{ r.title }}
-</button>
-</div>
-                    <div class="resume-variant-meta">
-                        {{ r.skills?.length || 0 }} skills · {{ r.file_name ? `File: ${r.file_name}` : 'Text only' }} · Updated {{ formatDate(r.updated_at) }}
-                    </div>
-                    <div class="resume-variant-actions">
-                        <button type="button" class="secondary-btn btn-xs" @click.stop="doExportPdf(r)">Export PDF</button>
-                        <button type="button" class="secondary-btn btn-xs" @click.stop="doExportWord(r)">Export .doc</button>
-                    </div>
+                <h2>Resumes</h2>
+                <div class="ai-letter-actions">
+                    <select v-model="selectedTemplateId" class="form-select ao-select-compact" aria-label="Resume template">
+                        <option v-for="tpl in RESUME_TEMPLATES" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
+                    </select>
+                    <select v-model.number="targetPages" class="form-select ao-select-compact" aria-label="Allowed pages">
+                        <option :value="0">Auto Pages</option>
+                        <option :value="1">1 Page Max</option>
+                        <option :value="2">2 Pages Max</option>
+                    </select>
+                    <button type="button" class="primary-btn btn-xs" aria-label="Upload resume" @click="resumeFileInput?.click()">
+                        Upload
+                    </button>
+                    <input
+                        ref="resumeFileInput"
+                        type="file"
+                        accept=".pdf,.doc,.docx,.txt,.md"
+                        class="ao-hidden-input"
+                        aria-label="Upload resume file"
+                        @change="onFileChange"
+                    />
+                    <template v-if="activeResume">
+                        <DocExportMenu @export="(fmt) => onExportResume(fmt, activeResume)" />
+                        <button
+                            type="button"
+                            class="vacancy-icon-btn vacancy-icon-btn--danger"
+                            aria-label="Delete resume"
+                            title="Delete resume"
+                            @click="deleteResume"
+                        >
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="3 6 5 6 21 6" />
+                                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                                <line x1="10" y1="11" x2="10" y2="17" />
+                                <line x1="14" y1="11" x2="14" y2="17" />
+                            </svg>
+                        </button>
+                    </template>
                 </div>
             </div>
 
-            <div class="profile-toolbar ao-section-spaced">
-                <select v-model="selectedResumeId" class="form-select" aria-label="Select resume variant" @change="selectResume(selectedResumeId)">
-                    <option v-for="r in store.profileResumes" :key="r.id" :value="r.id">{{ r.title }}</option>
-                </select>
-                <button type="button" class="secondary-btn" @click="newResume">+ New Resume Variant</button>
-                <button type="button" class="clear-button" @click="deleteResume">Delete Variant</button>
-            </div>
-
-            <div class="profile-grid">
-                <div class="form-field">
-                    <label for="res-title">Variant Title / Name</label>
-                    <input id="res-title" v-model="resForm.title" type="text" placeholder="e.g. Backend Architecture 2026" />
-                </div>
-                <div class="form-field">
-                    <label for="res-skills">Skills</label>
-                    <input id="res-skills" v-model="resForm.skills" type="text" placeholder="Java 21, Spring Boot, PostgreSQL, Docker" />
-                </div>
-                <div class="form-field full-width">
-                    <label for="res-summary">Summary / Core Achievements</label>
-                    <textarea id="res-summary" v-model="resForm.summary" rows="2"></textarea>
-                </div>
-                <div class="form-field full-width">
-                    <label for="res-text">Full Resume Plain Text</label>
-                    <textarea id="res-text" v-model="resForm.plain_text" rows="6"></textarea>
-                </div>
-                <div class="form-field full-width">
-                    <label for="res-file">Optional Attached Resume File</label>
-                    <div class="file-upload-row">
-                        <input id="res-file" type="file" accept=".pdf,.doc,.docx,.txt,.md" @change="onFileChange" />
-                        <span class="status-msg">{{ fileInfo }}</span>
-                        <button v-if="hasFile" type="button" class="secondary-btn" @click="clearFile">Clear File</button>
-                    </div>
-                </div>
-            </div>
-            <div class="profile-actions-bar">
-                <button type="button" class="primary-btn" :disabled="savingResume" @click="saveResume">
-                    {{ savingResume ? 'Saving...' : 'Save Resume Variant' }}
+            <div v-if="store.loading && !store.profileResumes.length" class="ao-skeleton"></div>
+            <div v-else-if="!store.profileResumes.length" class="empty-state">
+                <h3>No Resumes Yet</h3>
+                <p>Upload a PDF, DOCX, TXT, or MD resume to preview it here.</p>
+                <button type="button" class="primary-btn" aria-label="Upload resume" @click="resumeFileInput?.click()">
+                    Upload
                 </button>
-                <select v-model="selectedTemplateId" class="form-select ao-select-compact" aria-label="Resume rebuild template">
-                    <option v-for="tpl in RESUME_TEMPLATES" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
-                </select>
-                <button type="button" class="secondary-btn" @click="doExportPdf(null)">Export PDF</button>
-                <button type="button" class="secondary-btn" @click="doExportWord(null)">Export Word</button>
-                <button type="button" class="secondary-btn" @click="doExportMd(null)">Export .md</button>
-                <span class="status-msg">{{ resStatus }}</span>
             </div>
+            <DocCarousel
+                v-else
+                v-model:selected-id="selectedResumeId"
+                :items="store.profileResumes"
+                :render-html-fn="renderResumePreviewHtml"
+                :get-title-fn="(r) => r.title || 'Resume'"
+                :get-subtitle-fn="(r) => `${r.file_name || 'Text variant'} · Updated ${formatDate(r.updated_at)}`"
+                @update:selected-id="selectResume"
+            />
         </div>
+
+        <div class="pwa-card">
+            <div class="card-header-bar">
+                <h2>Cover Letters</h2>
+                <div v-if="activeCoverLetter" class="ai-letter-actions">
+                    <DocExportMenu @export="(fmt) => onExportCoverLetter(fmt, activeCoverLetter)" />
+                    <button
+                        type="button"
+                        class="vacancy-icon-btn vacancy-icon-btn--danger"
+                        aria-label="Delete cover letter"
+                        title="Delete cover letter"
+                        @click="deleteCoverLetter"
+                    >
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="3 6 5 6 21 6" />
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                            <line x1="10" y1="11" x2="10" y2="17" />
+                            <line x1="14" y1="11" x2="14" y2="17" />
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <div v-if="!store.profileCoverLetters.length" class="status-msg">
+                No cover letters saved for this profile yet. Generate or upload one inside the Apply workspace.
+            </div>
+            <DocCarousel
+                v-else
+                v-model:selected-id="selectedCoverId"
+                :items="store.profileCoverLetters"
+                :render-html-fn="renderCoverPreviewHtml"
+                :get-title-fn="(c) => c.title || 'Cover Letter'"
+                :get-subtitle-fn="(c) => `${c.file_name || 'Draft text'} · Updated ${formatDate(c.updated_at)}`"
+            />
+        </div>
+
         <iframe ref="printFrame" title="Resume Print Frame" class="ao-print-frame"></iframe>
     </div>
 </template>
@@ -155,24 +245,40 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue';
 import { newId } from '../../../extension/database/repository.js';
+import DocCarousel from '../components/DocCarousel.vue';
+import DocExportMenu from '../components/DocExportMenu.vue';
 import { extractTextFromFile } from '../services/documentExtractor.js';
-import { RESUME_TEMPLATES } from '../services/documentTemplates.js';
+import {
+    buildCoverLetterHtml,
+    buildResumeHtml,
+    RESUME_TEMPLATES,
+} from '../services/documentTemplates.js';
 import { logger } from '../services/logger.js';
-import { exportResumeAsMarkdown, exportResumeAsPdf, exportResumeAsWord } from '../services/resumeExport.js';
+import {
+    exportCoverLetterAsMarkdown,
+    exportCoverLetterAsPdf,
+    exportCoverLetterAsWord,
+    exportResumeAsMarkdown,
+    exportResumeAsPdf,
+    exportResumeAsWord,
+} from '../services/resumeExport.js';
 import { detectSkillsFromText } from '../services/vacancyAnalyzer.js';
 import { useAppStore } from '../stores/appStore.js';
-import { fileToBase64, formatDate, toStringArray } from '../utils/helpers.js';
+import { fileToBase64, formatDate } from '../utils/helpers.js';
 
 const store = useAppStore();
 const printFrame = ref(null);
+const resumeFileInput = ref(null);
 const selectedTemplateId = ref('classic_ats');
+const targetPages = ref(0);
 const selectedProfileId = ref('');
 const selectedResumeId = ref('');
+const selectedCoverId = ref('');
 const profStatus = ref('');
-const resStatus = ref('');
 const savingProfile = ref(false);
-const savingResume = ref(false);
-const pendingFile = ref(null);
+const isCreatingNew = ref(false);
+const prevProfileIdBeforeNew = ref('');
+let profileTouchStartX = 0;
 
 const profForm = reactive({
     profile_name: 'Default',
@@ -186,14 +292,6 @@ const profForm = reactive({
     locations: '',
     keywords: '',
     links: '',
-});
-
-const resForm = reactive({
-    title: '',
-    skills: '',
-    summary: '',
-    plain_text: '',
-    file_name: '',
 });
 
 function populateProfile(p) {
@@ -210,20 +308,52 @@ function populateProfile(p) {
     profForm.links = p?.links || '';
 }
 
-function populateResume(r) {
-    pendingFile.value = null;
-    resForm.title = r?.title || '';
-    resForm.skills = (r?.skills || []).join(', ');
-    resForm.summary = r?.summary || '';
-    resForm.plain_text = r?.plain_text || '';
-    resForm.file_name = r?.file_name || '';
-}
+const profileSlides = computed(() => {
+    const slides = store.profiles.map((p) => ({
+        key: p.profile_id,
+        profileId: p.profile_id,
+        isNew: false,
+        label: p.profile_name || `${p.first_name} ${p.last_name}`.trim() || 'Profile',
+        profile: p,
+    }));
+    if (isCreatingNew.value) {
+        slides.push({
+            key: '__new__',
+            profileId: '',
+            isNew: true,
+            label: profForm.profile_name.trim() || 'New Profile',
+            profile: null,
+        });
+    }
+    return slides;
+});
+
+const profileSlideCount = computed(() => profileSlides.value.length);
+
+const activeProfileSlideIndex = computed(() => {
+    if (isCreatingNew.value) return Math.max(0, profileSlides.value.length - 1);
+    const idx = profileSlides.value.findIndex((s) => s.profileId === selectedProfileId.value);
+    return idx >= 0 ? idx : 0;
+});
+
+const currentSlideProfile = computed(
+    () => (isCreatingNew.value ? null : profileSlides.value[activeProfileSlideIndex.value]?.profile || null)
+);
+
+const activeSlideTitle = computed(() => {
+    if (isCreatingNew.value) return profForm.profile_name.trim() || 'New Profile';
+    const p = currentSlideProfile.value;
+    if (!p) return 'Profile';
+    const fullName = `${p.first_name || ''} ${p.last_name || ''}`.trim();
+    return p.profile_name || fullName || 'Profile';
+});
 
 watch(
     () => [store.activeProfileId, store.profiles],
     () => {
-        selectedProfileId.value = store.activeProfileId || '';
-        const p = store.profiles.find((x) => x.profile_id === store.activeProfileId);
+        if (isCreatingNew.value) return;
+        selectedProfileId.value = store.activeProfileId || store.profiles[0]?.profile_id || '';
+        const p = store.profiles.find((x) => x.profile_id === selectedProfileId.value);
         if (p) populateProfile(p);
     },
     { immediate: true }
@@ -232,37 +362,101 @@ watch(
 watch(
     () => [store.activeResumeId, store.profileResumes],
     () => {
-        selectedResumeId.value = store.activeResumeId || '';
-        const r = store.profileResumes.find((x) => x.id === store.activeResumeId);
-        populateResume(r || null);
+        if (!selectedResumeId.value || !store.profileResumes.some((r) => r.id === selectedResumeId.value)) {
+            selectedResumeId.value = store.activeResumeId || store.profileResumes[0]?.id || '';
+        }
     },
     { immediate: true }
 );
 
-const hasFile = computed(() => Boolean(pendingFile.value?.file_name || (!pendingFile.value?.clear_file && resForm.file_name)));
-const fileInfo = computed(() => {
-        if (pendingFile.value?.clear_file) return 'File will be removed on save';
-        if (pendingFile.value?.file_name) return `Selected: ${pendingFile.value.file_name}`;
-        return resForm.file_name ? `Attached: ${resForm.file_name}` : 'No file attached';
-});
+watch(
+    () => store.profileCoverLetters,
+    (list) => {
+        if (!selectedCoverId.value || !list.some((c) => c.id === selectedCoverId.value)) {
+            selectedCoverId.value = list[0]?.id || '';
+        }
+    },
+    { immediate: true }
+);
 
-async function onSelectProfile() {
+const activeResume = computed(
+    () => store.profileResumes.find((r) => r.id === selectedResumeId.value) || store.profileResumes[0] || null
+);
+
+const activeCoverLetter = computed(
+    () => store.profileCoverLetters.find((c) => c.id === selectedCoverId.value) || store.profileCoverLetters[0] || null
+);
+
+const vacById = computed(() => new Map(store.vacancies.map((v) => [v.id, v])));
+
+async function goToProfileSlide(idx) {
+    if (!profileSlides.value.length) return;
+    const wrapped = (idx + profileSlides.value.length) % profileSlides.value.length;
+    const slide = profileSlides.value[wrapped];
+    if (!slide) return;
+    if (slide.isNew) return;
+
+    isCreatingNew.value = false;
+    selectedProfileId.value = slide.profileId;
+    profStatus.value = '';
     try {
-        store.activeProfileId = selectedProfileId.value || null;
-        await store.loadResumes();
+        await store.setActiveProfile(slide.profileId || null);
+        if (slide.profile) populateProfile(slide.profile);
     } catch (err) {
-        logger.error('ProfilePage.onSelectProfile', err);
+        logger.error('ProfilePage.goToProfileSlide', err);
         store.notify(err.message, 'error');
     }
 }
 
+function prevProfileSlide() {
+    goToProfileSlide(activeProfileSlideIndex.value - 1);
+}
+
+function nextProfileSlide() {
+    goToProfileSlide(activeProfileSlideIndex.value + 1);
+}
+
+function onProfileTouchStart(e) {
+    profileTouchStartX = e.changedTouches?.[0]?.clientX ?? 0;
+}
+
+function onProfileTouchEnd(e) {
+    if (profileSlideCount.value <= 1) return;
+    const endX = e.changedTouches?.[0]?.clientX ?? 0;
+    const dx = endX - profileTouchStartX;
+    if (dx > 50) prevProfileSlide();
+    else if (dx < -50) nextProfileSlide();
+}
+
 function newProfile() {
+    prevProfileIdBeforeNew.value = selectedProfileId.value || store.activeProfileId || store.profiles[0]?.profile_id || '';
+    isCreatingNew.value = true;
     store.activeProfileId = null;
     selectedProfileId.value = '';
     populateProfile({ profile_name: 'New Profile', is_default: false });
     store.profileResumes = [];
     store.activeResumeId = null;
+    store.profileCoverLetters = [];
     profStatus.value = 'Fill fields and click Save Profile Changes to create.';
+}
+
+async function cancelNewProfile() {
+    isCreatingNew.value = false;
+    profStatus.value = '';
+    const restoreId =
+        prevProfileIdBeforeNew.value ||
+        store.profiles.find((p) => p.is_default)?.profile_id ||
+        store.profiles[0]?.profile_id ||
+        null;
+    selectedProfileId.value = restoreId || '';
+    try {
+        await store.setActiveProfile(restoreId);
+        const restored = store.profiles.find((p) => p.profile_id === restoreId);
+        if (restored) populateProfile(restored);
+    } catch (err) {
+        logger.error('ProfilePage.cancelNewProfile', err);
+        store.notify(err.message, 'error');
+    }
 }
 
 async function saveProfile() {
@@ -279,36 +473,39 @@ async function saveProfile() {
     }
     const rawLinks = profForm.links.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
     const badLink = rawLinks.find((u) => !/^https?:\/\//i.test(u));
-        if (badLink) {
-            profStatus.value = `Invalid profile link "${badLink}". All links must start with http:// or https://.`;
-            return;
-        }
-        savingProfile.value = true;
-        try {
-            await store.saveProfile({
-                    profile_id: store.activeProfileId,
-                    create_new: !store.activeProfileId,
-                    profile_name: profForm.profile_name.trim() || 'Profile',
-                    is_default: profForm.is_default ? 1 : 0,
-                    first_name: profForm.first_name.trim(),
-                    last_name: profForm.last_name.trim(),
-                    email: profForm.email.trim(),
-                    phone: profForm.phone.trim(),
-                    location: profForm.location.trim(),
-                    roles: profForm.roles.trim(),
-                    locations: profForm.locations.trim(),
-                    keywords: profForm.keywords.trim(),
-                    links: profForm.links.trim(),
-            });
-            profStatus.value = 'Profile saved.';
-            store.notify('Profile saved locally.', 'success');
-        } catch (err) {
-            logger.error('ProfilePage.saveProfile', err);
-            profStatus.value = `Could not save profile: ${err.message}`;
-            store.notify(profStatus.value, 'error', 6000);
-        } finally {
-            savingProfile.value = false;
-        }
+    if (badLink) {
+        profStatus.value = `Invalid profile link "${badLink}". All links must start with http:// or https://.`;
+        return;
+    }
+    savingProfile.value = true;
+    try {
+        const creating = isCreatingNew.value || !store.activeProfileId;
+        await store.saveProfile({
+            profile_id: creating ? null : store.activeProfileId,
+            create_new: creating,
+            profile_name: profForm.profile_name.trim() || 'Profile',
+            is_default: profForm.is_default ? 1 : 0,
+            first_name: profForm.first_name.trim(),
+            last_name: profForm.last_name.trim(),
+            email: profForm.email.trim(),
+            phone: profForm.phone.trim(),
+            location: profForm.location.trim(),
+            roles: profForm.roles.trim(),
+            locations: profForm.locations.trim(),
+            keywords: profForm.keywords.trim(),
+            links: profForm.links.trim(),
+        });
+        isCreatingNew.value = false;
+        selectedProfileId.value = store.activeProfileId || '';
+        profStatus.value = 'Profile saved.';
+        store.notify('Profile saved locally.', 'success');
+    } catch (err) {
+        logger.error('ProfilePage.saveProfile', err);
+        profStatus.value = `Could not save profile: ${err.message}`;
+        store.notify(profStatus.value, 'error', 6000);
+    } finally {
+        savingProfile.value = false;
+    }
 }
 
 async function deleteProfile() {
@@ -324,6 +521,7 @@ async function deleteProfile() {
     if (!confirm('Delete this profile and its resumes?')) return;
     try {
         await store.removeProfile(store.activeProfileId);
+        selectedProfileId.value = store.activeProfileId || store.profiles[0]?.profile_id || '';
         profStatus.value = 'Profile deleted.';
         store.notify('Profile deleted.', 'info');
     } catch (err) {
@@ -334,132 +532,133 @@ async function deleteProfile() {
 }
 
 function selectResume(id) {
+    selectedResumeId.value = id;
     store.activeResumeId = id;
-    const r = store.profileResumes.find((x) => x.id === id);
-    populateResume(r || null);
 }
 
-function newResume() {
-    store.activeResumeId = null;
-    selectedResumeId.value = '';
-    populateResume(null);
-    resStatus.value = 'Enter variant details and click Save Resume Variant.';
+function renderResumePreviewHtml(r) {
+    return buildResumeHtml({
+        profile: store.activeProfile || {},
+        resume: r,
+        templateId: selectedTemplateId.value,
+        targetPages: targetPages.value,
+    });
+}
+
+function renderCoverPreviewHtml(c) {
+    const vac = c?.vacancy_id ? vacById.value.get(c.vacancy_id) : null;
+    return buildCoverLetterHtml({
+        profile: store.activeProfile || {},
+        vacancyTitle: vac?.full_position_name || '',
+        companyName: vac ? (store.resolveCompanyLabel(vac) || '') : '',
+        bodyText: c?.plain_text || '',
+    });
 }
 
 async function onFileChange(e) {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) {
-        resStatus.value = `File "${file.name}" is too large (${(file.size / 1048576).toFixed(1)} MB). Maximum supported size is 10 MB.`;
-        store.notify(resStatus.value, 'error');
+        store.notify(`File "${file.name}" exceeds the 10 MB limit.`, 'error');
+        return;
+    }
+    const lowerName = file.name.trim().toLowerCase();
+    if (store.profileResumes.some((r) => r.file_name && r.file_name.trim().toLowerCase() === lowerName)) {
+        store.notify(`A resume with file "${file.name}" already exists.`, 'warning');
         return;
     }
     try {
+        const b64 = await fileToBase64(file);
         const extracted = await extractTextFromFile(file).catch((err) => {
             logger.warn('ProfilePage.onFileChange', 'Document text extraction fallback', err);
             return { text: '', method: 'none' };
         });
-        if (extracted.text && (!resForm.plain_text.trim() || confirm('Replace resume plain text with locally extracted document text?'))) {
-            resForm.plain_text = extracted.text;
-            if (!resForm.title.trim()) {
-                resForm.title = file.name.replace(/\.[^.]+$/, '').slice(0, 150);
-            }
-            const detected = detectSkillsFromText(extracted.text);
-            if (detected.length && !resForm.skills.trim()) {
-                resForm.skills = detected.join(', ');
-            }
+        const text = extracted.text || '';
+        const detectedSkills = text ? detectSkillsFromText(text) : [];
+        let title = file.name.replace(/\.[^.]+$/, '').slice(0, 150) || 'Uploaded Resume';
+        if (store.profileResumes.some((r) => r.title && r.title.trim().toLowerCase() === title.toLowerCase())) {
+            title = `${title} (${file.name})`.slice(0, 150);
         }
-        pendingFile.value = {
-            file_name: file.name,
-            mime_type: file.type || 'application/octet-stream',
-            file_data_b64: await fileToBase64(file),
-            clear_file: false,
-        };
-        resStatus.value = extracted.text
-            ? `Extracted ${extracted.text.length} chars locally (${extracted.method}).`
-            : '';
-    } catch (err) {
-        logger.error('ProfilePage.onFileChange', err);
-        resStatus.value = `Could not read "${file.name}": ${err.message}`;
-        store.notify(resStatus.value, 'error');
-    }
-}
-
-function clearFile() {
-    pendingFile.value = { clear_file: true };
-}
-
-async function saveResume() {
-    if (!store.activeProfileId) {
-        resStatus.value = 'Save or select a candidate profile above before creating resume variants.';
-        return;
-    }
-    if (!resForm.title.trim()) {
-        resStatus.value = 'Variant title is required (e.g. "Backend Architecture 2026").';
-        return;
-    }
-    const plain = resForm.plain_text.trim() || [resForm.title.trim(), resForm.summary.trim(), resForm.skills.trim() ? `Skills: ${resForm.skills.trim()}` : ''].filter(Boolean).join('\n\n');
-    savingResume.value = true;
-    try {
         await store.saveResume(
             {
-                id: store.activeResumeId || newId(),
+                id: newId(),
                 profile_id: store.activeProfileId,
-                title: resForm.title.trim(),
-                summary: resForm.summary.trim() || null,
-                plain_text: plain,
-                skills: toStringArray(resForm.skills),
+                title,
+                summary: null,
+                plain_text: text.trim() || `Attached file: ${file.name}`,
+                skills: detectedSkills,
             },
-            pendingFile.value
+            {
+                file_name: file.name,
+                mime_type: file.type || 'application/octet-stream',
+                file_data_b64: b64,
+                clear_file: false,
+            }
         );
-        pendingFile.value = null;
-        resStatus.value = 'Resume variant saved.';
-        store.notify('Resume variant saved.', 'success');
+        selectedResumeId.value = store.activeResumeId || '';
+        store.notify(`Uploaded resume "${title}".`, 'success');
     } catch (err) {
-        logger.error('ProfilePage.saveResume', err);
-        resStatus.value = `Could not save resume variant: ${err.message}`;
-        store.notify(resStatus.value, 'error', 6000);
-    } finally {
-        savingResume.value = false;
+        logger.error('ProfilePage.onFileChange', err);
+        store.notify(`Could not upload "${file.name}": ${err.message}`, 'error');
     }
 }
 
 async function deleteResume() {
-    if (!store.activeResumeId) {
-        resStatus.value = 'Select a saved resume variant before deleting.';
-        return;
-    }
-    if (!confirm('Delete this resume variant?')) return;
+    const target = activeResume.value;
+    if (!target) return;
+    if (!confirm(`Delete resume "${target.title}"?`)) return;
     try {
-        await store.removeResume(store.activeResumeId);
-        resStatus.value = 'Resume variant deleted.';
-        store.notify('Resume variant deleted.', 'info');
+        await store.removeResume(target.id);
+        selectedResumeId.value = store.profileResumes[0]?.id || '';
+        store.notify('Resume deleted.', 'info');
     } catch (err) {
         logger.error('ProfilePage.deleteResume', err);
-        resStatus.value = err.message;
         store.notify(err.message, 'error');
     }
 }
 
-function buildExportPayload(override) {
+async function deleteCoverLetter() {
+    const target = activeCoverLetter.value;
+    if (!target) return;
+    if (!confirm(`Delete cover letter "${target.title}"?`)) return;
+    try {
+        await store.removeCoverLetter(target.id);
+        selectedCoverId.value = store.profileCoverLetters[0]?.id || '';
+        store.notify('Cover letter deleted.', 'info');
+    } catch (err) {
+        logger.error('ProfilePage.deleteCoverLetter', err);
+        store.notify(err.message, 'error');
+    }
+}
+
+function buildExportPayload(r) {
     return {
         profile: store.activeProfile || {},
         templateId: selectedTemplateId.value,
-        resume: override || {
-            title: resForm.title,
-            summary: resForm.summary,
-            plain_text: resForm.plain_text,
-            skills: toStringArray(resForm.skills),
-        },
+        targetPages: targetPages.value,
+        resume: r,
     };
 }
-function doExportPdf(r) {
-    exportResumeAsPdf(buildExportPayload(r), printFrame.value);
+function onExportResume(format, r) {
+    if (!r) return;
+    const payload = buildExportPayload(r);
+    if (format === 'pdf') exportResumeAsPdf(payload, printFrame.value);
+    else if (format === 'doc') exportResumeAsWord(payload);
+    else exportResumeAsMarkdown(payload);
 }
-function doExportWord(r) {
-    exportResumeAsWord(buildExportPayload(r));
-}
-function doExportMd(r) {
-    exportResumeAsMarkdown(buildExportPayload(r));
+
+function onExportCoverLetter(format, c) {
+    if (!c) return;
+    const vac = c.vacancy_id ? vacById.value.get(c.vacancy_id) : null;
+    const payload = {
+        profile: store.activeProfile || {},
+        vacancyTitle: vac?.full_position_name || '',
+        companyName: vac ? (store.resolveCompanyLabel(vac) || '') : '',
+        bodyText: c.plain_text || '',
+    };
+    if (format === 'pdf') exportCoverLetterAsPdf(payload, printFrame.value);
+    else if (format === 'doc') exportCoverLetterAsWord(payload);
+    else exportCoverLetterAsMarkdown(payload);
 }
 </script>

@@ -32,30 +32,98 @@ function escapeRegExp(str) {
     return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const NON_PERSON_HEADER_WORDS = new Set([
+    'resume', 'curriculum', 'vitae', 'cv', 'summary', 'profile', 'objective', 'skills',
+    'experience', 'education', 'projects', 'languages', 'frameworks', 'tools', 'certifications',
+    'communication', 'contact', 'software', 'engineer', 'developer', 'architect', 'manager',
+    'designer', 'analyst', 'specialist', 'consultant', 'lead', 'senior', 'junior', 'middle',
+    'intern', 'staff', 'principal', 'frontend', 'backend', 'full', 'stack', 'fullstack',
+    'devops', 'qa', 'data', 'mobile', 'web', 'cloud', 'security', 'java', 'python',
+    'javascript', 'typescript', 'react', 'angular', 'vue', 'spring', 'boot', 'docker',
+    'kubernetes', 'postgresql', 'mysql', 'mongodb', 'redis', 'linux', 'git', 'github',
+    'gitlab', 'jira', 'gradle', 'maven', 'junit', 'mockito', 'selenium', 'playwright',
+    'hibernate', 'lombok', 'swagger', 'liquibase', 'html', 'css', 'bootstrap', 'tailwind',
+    'unity', 'windows', 'android', 'ios', 'english', 'lithuanian', 'ukrainian',
+    'russian', 'belarusian', 'german', 'polish', 'french', 'computer', 'science',
+    'project', 'website', 'present', 'email', 'phone', 'redacted', 'test', 'testing',
+    'azure', 'powershell', 'bash', 'work', 'portfolio', 'remote', 'hybrid',
+    'кандидат', 'обо', 'мне', 'опыт', 'работы', 'скиллы', 'навыки', 'образование', 'стек',
+    'инженер', 'разработчик', 'дизайнер', 'менеджер', 'аналитик', 'годами', 'опыта',
+]);
+
+const GENERIC_NON_NAME_LITERALS = new Set([
+    'test', 'testing', 'user', 'demo', 'admin', 'default', 'candidate', 'name', 'none', 'null',
+]);
+
+function isLikelyNameToken(word) {
+    return /^[A-Z\u00C0-\u017D\u0410-\u042F\u0401][a-z\u00DF-\u024F\u0430-\u044F\u0451'-]+$/.test(word)
+        || /^[A-Z\u00C0-\u017D\u0410-\u042F\u0401]{3,}$/.test(word);
+}
+
+function detectHeaderCandidateName(text) {
+    const lines = String(text || '')
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .slice(0, 8);
+
+    for (const line of lines) {
+        if (/^(?:skills|frameworks|languages|summary|experience|work\s+experience|education|stack|обо\s+мне|опыт\s+работы|скиллы|образование)\s*:?$/i.test(line)) {
+            break;
+        }
+        const cleanLine = line
+            .replace(/\[(?:email|phone|profile link|handle) redacted\]/gi, ' ')
+            .replace(/[|,•·/]+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        const words = cleanLine.split(' ').filter(Boolean);
+        if (words.length < 2 || words.length > 6) continue;
+
+        for (let i = 0; i <= words.length - 2; i++) {
+            const w1 = words[i].replace(/[^a-zA-Z\u00C0-\u024F\u0400-\u04FF'-]/g, '');
+            const w2 = words[i + 1].replace(/[^a-zA-Z\u00C0-\u024F\u0400-\u04FF'-]/g, '');
+            if (w1.length < 2 || w2.length < 2) continue;
+            if (!isLikelyNameToken(w1) || !isLikelyNameToken(w2)) continue;
+            if (NON_PERSON_HEADER_WORDS.has(w1.toLowerCase()) || NON_PERSON_HEADER_WORDS.has(w2.toLowerCase())) {
+                continue;
+            }
+            return `${w1} ${w2}`;
+        }
+    }
+    return null;
+}
+
 /**
- * Strips all personal_data fields, e-mails, phones and personal profile URLs
+ * Strips all personal_data fields, e-mails, phones, handles, header names and personal profile URLs
  * before any text leaves the local browser context (BA 2.8 & R6).
  */
+export function detectTextLanguage(text) {
+    const src = String(text || '');
+    if (/[\u0400-\u04FF]/.test(src)) return 'ru';
+    if (/[ąčęėįšųūžĄČĘĖĮŠŲŪŽ]/.test(src)) return 'lt';
+    return 'en';
+}
+
 export function sanitizeTextForAi(text, personalData = null) {
-    let out = String(text || '');
+    let out = String(text || '').replace(/\t+/g, ' ');
     if (!out) return '';
 
     out = out
         .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email redacted]')
-        .replace(/\+\d[\d\s().-]{6,}\d/g, '[phone redacted]')
-        .replace(/\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}/g, '[phone redacted]')
-        .replace(/https?:\/\/(?:www\.)?(?:linkedin\.com|github\.com|t\.me)\/[^\s,)]+/gi, '[profile link redacted]')
-        .replace(/^(?:name|e-?mail|phone|tel|address|location|linkedin|github|telegram|website)\s*:\s*.*$/gim, '');
+        .replace(/(?<!\d)(?:\+\d[\d\s().-]{4,16}\d|\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}|(?:\d[\s().-]*){9,14}\d)(?!\d)/g, '[phone redacted]')
+        .replace(/(?<![A-Za-z0-9._%+-])@[A-Za-z0-9_]{3,}/g, '[handle redacted]')
+        .replace(/https?:\/\/(?:www\.)?(?:linkedin\.com|github\.com|t\.me|behance\.net|dribbble\.com|vk\.com|instagram\.com|facebook\.com)\/[^\s,)]+/gi, '[profile link redacted]')
+        .replace(/^(?:name|e-?mail|phone|tel|address|location|linkedin|github|telegram|website|portfolio)\s*:\s*.*$/gim, '');
 
     if (personalData && typeof personalData === 'object') {
-        const fullName = `${personalData.first_name || ''} ${personalData.last_name || ''}`.trim();
-        const literals = [
-            fullName,
-            personalData.first_name,
-            personalData.last_name,
+        const first = String(personalData.first_name || '').trim();
+        const last = String(personalData.last_name || '').trim();
+        const fullName = `${first} ${last}`.trim();
+        const revFullName = `${last} ${first}`.trim();
+
+        const exactLiterals = [
             personalData.email,
             personalData.phone,
-            personalData.location,
             personalData.website,
             personalData.github,
             personalData.linkedin,
@@ -65,9 +133,34 @@ export function sanitizeTextForAi(text, personalData = null) {
             .filter((v) => v.length >= 2)
             .sort((a, b) => b.length - a.length);
 
-        for (const lit of literals) {
+        for (const lit of exactLiterals) {
             out = out.replace(new RegExp(escapeRegExp(lit), 'gi'), '[redacted]');
         }
+
+        const wordLiterals = [
+            fullName.includes(' ') ? fullName : '',
+            revFullName.includes(' ') ? revFullName : '',
+            first.length >= 3 && !GENERIC_NON_NAME_LITERALS.has(first.toLowerCase()) ? first : '',
+            last.length >= 3 && !GENERIC_NON_NAME_LITERALS.has(last.toLowerCase()) ? last : '',
+            personalData.location && String(personalData.location).trim().length >= 3 ? String(personalData.location).trim() : '',
+        ]
+            .filter(Boolean)
+            .sort((a, b) => b.length - a.length);
+
+        for (const lit of wordLiterals) {
+            out = out.replace(
+                new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegExp(lit)}(?![\\p{L}\\p{N}_])`, 'giu'),
+                '[name redacted]'
+            );
+        }
+    }
+
+    const detectedHeaderName = detectHeaderCandidateName(out);
+    if (detectedHeaderName) {
+        out = out.replace(
+            new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegExp(detectedHeaderName)}(?![\\p{L}\\p{N}_])`, 'giu'),
+            '[name redacted]'
+        );
     }
 
     return out.replace(/\n{3,}/g, '\n\n').trim();
@@ -560,6 +653,7 @@ export async function analyzeImageWithClientModel({
 export async function tailorResumeWithClientAi(vacancy, resume, {
     strategy = 'add_same_skill_bullets',
     additionalPrompt = '',
+    resumeContext = null,
     personalData = null,
     requestConsentFn = null,
     configOverride = null,
@@ -574,26 +668,45 @@ export async function tailorResumeWithClientAi(vacancy, resume, {
     if (!cfg || cfg.provider_name === 'local_cosine') {
         const local = computeLocalCosineMatch(vacancy, skillNames, resText);
         const original = String(resume.plain_text || '').trim();
-        const extraBullets = local.matched_skills.length
-            ? `\n• Applied ${local.matched_skills.slice(0, 4).join(', ')} in production projects aligned with ${vacancy.full_position_name || 'the target role'}.`
+        const requested = Array.isArray(resumeContext?.requestedMissingSkills)
+            ? resumeContext.requestedMissingSkills.filter(Boolean)
+            : [];
+        const focusSkills = requested.length ? requested : local.matched_skills.slice(0, 4);
+        const extraBullets = focusSkills.length
+            ? `Applied ${focusSkills.join(', ')} in production projects aligned with ${vacancy.full_position_name || 'the target role'}.`
             : '';
         return {
             tailored_summary: resume.summary || `Experienced professional aligned with ${vacancy.full_position_name || 'target role'}.`,
-            added_bullets: extraBullets ? [extraBullets.trim()] : [],
-            tailored_plain_text: `${original}${extraBullets}`.trim(),
-            change_rationale: [`Local cosine strategy (${strategy}) highlighted existing overlapping skills.`],
+            added_bullets: extraBullets ? [extraBullets] : [],
+            removed_bullets: [],
+            experience_updates: extraBullets
+                ? [{ job_index: 0, added_bullets: [extraBullets], removed_bullets: [], added_skills: focusSkills }]
+                : [],
+            tailored_plain_text: extraBullets ? `${original}\n• ${extraBullets}`.trim() : original,
+            change_rationale: [`Local cosine strategy (${strategy}) highlighted skills: ${focusSkills.join(', ') || 'existing stack'}.`],
             model: 'local-cosine',
             provider: 'local_cosine',
         };
     }
 
     await ensureConsentIfRemote(cfg, requestConsentFn);
-    const systemPrompt = 'You tailor a candidate resume to a vacancy according to the requested strategy without fabricating experience. Return valid JSON {"tailored_summary":"","added_bullets":[],"tailored_plain_text":"","change_rationale":[]}.';
+    const docLang = detectTextLanguage(resText);
+    const langName = docLang === 'ru' ? 'Russian' : (docLang === 'lt' ? 'Lithuanian' : 'English');
+    const systemPrompt = [
+        `You tailor a candidate resume to a vacancy according to the requested strategy without fabricating experience.`,
+        `Whenever adding a missing skill, add it in ALL three places: (1) Skills, (2) the **Stack:** of the matching job in Experience, and (3) a concrete bullet point under that job.`,
+        `Whenever removing a bullet point, delete any skill from that job's **Stack:** and from Skills if it relied solely on the removed bullet point.`,
+        `Write all tailored_summary, added_bullets, experience_updates, and tailored_plain_text strictly in ${langName}.`,
+        `Return valid JSON {"tailored_summary":"","added_bullets":[],"removed_bullets":[],"experience_updates":[{"job_index":0,"added_bullets":[],"removed_bullets":[],"stack":""}],"tailored_plain_text":"","change_rationale":[]}.`,
+    ].join(' ');
     const cleanAdd = sanitizeTextForAi(additionalPrompt, personalData);
+    const contextText = resumeContext ? sanitizeTextForAi(JSON.stringify(resumeContext), personalData) : '';
     const userPrompt = [
         `Enhancement Strategy: ${strategy}`,
+        `Required Document Language: ${langName}`,
         `Vacancy:\n${vacText}`,
         `Original Resume:\n${resText}`,
+        contextText ? `Structured Resume Context (jobs, stacks, skill groups, requested missing skills):\n${contextText}` : null,
         cleanAdd ? `Additional User Instructions:\n${cleanAdd}` : null,
     ].filter(Boolean).join('\n\n');
 
@@ -602,6 +715,8 @@ export async function tailorResumeWithClientAi(vacancy, resume, {
     return {
         tailored_summary: String(parsed?.tailored_summary || resume.summary || '').trim(),
         added_bullets: Array.isArray(parsed?.added_bullets) ? parsed.added_bullets.map(String) : [],
+        removed_bullets: Array.isArray(parsed?.removed_bullets) ? parsed.removed_bullets.map(String) : [],
+        experience_updates: Array.isArray(parsed?.experience_updates) ? parsed.experience_updates : [],
         tailored_plain_text: String(parsed?.tailored_plain_text || resume.plain_text || '').trim(),
         change_rationale: Array.isArray(parsed?.change_rationale) ? parsed.change_rationale.map(String) : [],
         model: cfg.model_name || 'client-ai',

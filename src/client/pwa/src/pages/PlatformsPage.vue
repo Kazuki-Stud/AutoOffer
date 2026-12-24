@@ -2,14 +2,10 @@
     <div class="pwa-view">
         <div class="pwa-card">
             <div class="card-header-bar">
-                <div>
-                    <h2>Job Platforms &amp; Whitelist Registry</h2>
-                    <span class="status-msg">{{ store.sourceTagLabel }}</span>
-                </div>
+                <h2>Job Platforms &amp; Whitelist Registry</h2>
                 <div class="header-actions">
-                    <span class="tag-status">{{ store.platforms.length }} platforms</span>
-                    <button type="button" class="primary-btn" :disabled="syncing" @click="syncRegistry">
-                        {{ syncing ? 'Syncing...' : 'Sync Registry from Server' }}
+                    <button type="button" class="primary-btn" :disabled="syncing" aria-label="Sync Registry from Server" @click="syncRegistry">
+                        {{ syncing ? 'Syncing...' : 'Sync' }}
                     </button>
                 </div>
             </div>
@@ -32,11 +28,7 @@
 
         <div class="pwa-card">
             <div class="card-header-bar">
-                <div>
-                    <h2>Stored Website &amp; Form Selectors</h2>
-                    <span class="status-msg">Inspect, edit, roll back, or share CSS/XPath selectors stored locally</span>
-                </div>
-                <span class="tag-status">{{ filteredSelectors.length }} selector{{ filteredSelectors.length === 1 ? '' : 's' }}</span>
+                <h2>Stored Website &amp; Form Selectors</h2>
             </div>
 
             <div class="filters-grid">
@@ -121,25 +113,28 @@
                             v-if="editingId !== row.id"
                             type="button"
                             class="secondary-btn btn-xs"
+                            aria-label="Edit Selector"
                             @click="startEdit(row)"
                         >
-                            Edit Selector
+                            Edit
                         </button>
                         <button
                             v-if="row.previous_selector_string"
                             type="button"
                             class="secondary-btn btn-xs"
+                            aria-label="Rollback to Previous"
                             @click="doRollback(row.id)"
                         >
-                            Rollback to Previous
+                            Rollback
                         </button>
                         <button
                             type="button"
                             class="secondary-btn btn-xs"
                             :disabled="sharingId === row.id"
+                            aria-label="Share to Community Review"
                             @click="doShare(row)"
                         >
-                            {{ sharingId === row.id ? 'Submitting...' : 'Share to Community Review' }}
+                            {{ sharingId === row.id ? 'Sharing...' : 'Share' }}
                         </button>
                     </div>
                 </article>

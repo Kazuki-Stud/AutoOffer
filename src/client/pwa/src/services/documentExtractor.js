@@ -28,8 +28,26 @@ export async function extractTextFromFile(file) {
         for (let i = 1; i <= doc.numPages; i++) {
             const page = await doc.getPage(i);
             const content = await page.getTextContent();
-            const line = (content.items || []).map((item) => item.str || '').join(' ');
-            if (line.trim()) pages.push(line.trim());
+            const rawItems = (content.items || []).filter((item) => item && typeof item.str === 'string' && item.str.trim());
+            const lineBuckets = [];
+            for (const item of rawItems) {
+                const y = Array.isArray(item.transform) ? item.transform[5] : 0;
+                const x = Array.isArray(item.transform) ? item.transform[4] : 0;
+                let bucket = lineBuckets.find((b) => Math.abs(b.y - y) <= 3);
+                if (!bucket) {
+                    bucket = { y, items: [] };
+                    lineBuckets.push(bucket);
+                }
+                bucket.items.push({ x, str: item.str });
+            }
+            lineBuckets.sort((a, b) => b.y - a.y);
+            const lines = lineBuckets
+                .map((b) => {
+                    b.items.sort((a, c) => a.x - c.x);
+                    return b.items.map((it) => it.str.trim()).join(' ').replace(/\s+/g, ' ').trim();
+                })
+                .filter(Boolean);
+            if (lines.length) pages.push(lines.join('\n'));
         }
         return { text: pages.join('\n\n').trim(), method: 'pdfjs' };
     }

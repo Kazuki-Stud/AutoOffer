@@ -1,6 +1,7 @@
 package AutoOffer.ai.pipeline;
 
 import AutoOffer.ai.dto.AiTaskType;
+import com.fasterxml.jackson.core.json.JsonReadFeature;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.ObjectProvider;
@@ -30,9 +31,13 @@ public class AiPostprocessingService {
     );
 
     private final ObjectMapper objectMapper;
+    private final ObjectMapper lenientMapper;
 
     public AiPostprocessingService(ObjectProvider<ObjectMapper> mapperProvider) {
         this.objectMapper = mapperProvider.getIfAvailable(ObjectMapper::new);
+        this.lenientMapper = this.objectMapper.copy()
+                .configure(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS.mappedFeature(), true)
+                .configure(JsonReadFeature.ALLOW_BACKSLASH_ESCAPING_ANY_CHARACTER.mappedFeature(), true);
     }
 
     public record PostprocessedOutput(
@@ -61,7 +66,7 @@ public class AiPostprocessingService {
         if (expectJson) {
             String jsonSlice = extractJsonSlice(trimmed);
             try {
-                Map<String, Object> parsed = objectMapper.readValue(jsonSlice, new TypeReference<>() {});
+                Map<String, Object> parsed = parseJsonLenient(jsonSlice);
                 structured = new LinkedHashMap<>(parsed);
                 applyFactChecks(taskType, structured, groundingSourceText);
                 finalText = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(structured);
@@ -175,5 +180,54 @@ public class AiPostprocessingService {
             return trimmed.substring(firstBrace, lastBrace + 1);
         }
         return trimmed;
+    }
+
+    private Map<String, Object> parseJsonLenient(String jsonSlice) throws Exception {
+        try {
+            return lenientMapper.readValue(jsonSlice, new TypeReference<>() {});
+        } catch (Exception first) {
+            String repaired = escapeRawNewlinesInStrings(jsonSlice);
+            return lenientMapper.readValue(repaired, new TypeReference<>() {});
+        }
+    }
+
+    private static String escapeRawNewlinesInStrings(String json) {
+        StringBuilder sb = new StringBuilder(json.length());
+        boolean inString = false;
+        boolean escaped = false;
+        for (int i = 0; i < json.length(); i++) {
+            char ch = json.charAt(i);
+            if (escaped) {
+                sb.append(ch);
+                escaped = false;
+                continue;
+            }
+            if (ch == '\\' && inString) {
+                sb.append(ch);
+                escaped = true;
+                continue;
+            }
+            if (ch == '"') {
+                inString = !inString;
+                sb.append(ch);
+                continue;
+            }
+            if (inString) {
+                if (ch == '\n') {
+                    sb.append("\\n");
+                    continue;
+                }
+                if (ch == '\r') {
+                    sb.append("\\r");
+                    continue;
+                }
+                if (ch == '\t') {
+                    sb.append("\\t");
+                    continue;
+                }
+            }
+            sb.append(ch);
+        }
+        return sb.toString();
     }
 }

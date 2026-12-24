@@ -1,8 +1,29 @@
 import { db } from './database.js';
 import { SETTING_KEYS } from './validation.js';
 
-export const newId = () => crypto.randomUUID();
+export function newId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 export const nowIso = () => new Date().toISOString();
+
+export const PROD_SERVER_URL = 'https://autooffer.23-95-238-107.sslip.io';
+export const LOCAL_SERVER_URL = 'http://localhost:8080';
+const DEFAULT_SERVER_URL = (typeof globalThis !== 'undefined' && globalThis.location?.protocol === 'https:')
+  ? PROD_SERVER_URL
+  : LOCAL_SERVER_URL;
 
 export const SPEED_PRESET_TIMINGS = {
   greedy:   { fieldDelayMs: 0,   preSubmitDelayMs: 0,   nextVacancyDelayMs: 0,    pageTimeoutMs: 10000 },
@@ -18,7 +39,7 @@ export const DEFAULT_SETTINGS = {
   selector_poll_interval_min: 5,
   ai_consent_given_at: null,
   ai_consent_version: null,
-  server_base_url: 'http://localhost:8080',
+  server_base_url: DEFAULT_SERVER_URL,
   autoapply_speed_preset: 'balanced',
   autoapply_field_delay_ms: 40,
   autoapply_pre_submit_delay_ms: 150,

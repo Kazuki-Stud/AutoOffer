@@ -125,7 +125,7 @@ describe('Batch A: Schema v10, Token Scoping, Backup Blobs, PlatformsPage & Admi
         await wrapper.find('#sel-filter-search').setValue('#text-input-what');
         expect(wrapper.findAll('.selector-explorer-card')).toHaveLength(1);
 
-        const editBtn = wrapper.findAll('.selector-explorer-actions button').find((b) => b.text() === 'Edit Selector');
+        const editBtn = wrapper.find('button[aria-label="Edit Selector"]');
         await editBtn.trigger('click');
 
         await wrapper.find('input[aria-label="Edit selector string"]').setValue('input#new-what');
@@ -135,10 +135,10 @@ describe('Batch A: Schema v10, Token Scoping, Backup Blobs, PlatformsPage & Admi
         await vi.waitFor(() => {
             expect(wrapper.text()).toContain('input#new-what');
         });
-        expect(wrapper.text()).toContain('Rollback to Previous');
+        expect(wrapper.find('button[aria-label="Rollback to Previous"]').exists()).toBe(true);
 
         await wrapper.find('#sel-filter-search').setValue('input#new-what');
-        const rbBtn = wrapper.findAll('.selector-explorer-actions button').find((b) => b.text() === 'Rollback to Previous');
+        const rbBtn = wrapper.find('button[aria-label="Rollback to Previous"]');
         await rbBtn.trigger('click');
 
         await vi.waitFor(() => {

@@ -232,7 +232,7 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         expect(store.jobs[0].title).toBe('Reactive Proxy Job');
 });
 
-    it('vacancyAnalyzer computes covered/missing skills, cues, and readiness checks', () => {
+    it('vacancyAnalyzer computes covered/missing skills, 0-point summary/links flags, and parentheseless issue labels', () => {
         const vacancy = {
             id: '00000000-0000-4000-8000-000000000601',
             full_position_name: 'Senior Backend Engineer (Remote)',
@@ -247,7 +247,6 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         };
         const result = analyzeVacancyAndResume(vacancy, resume, {
             profile: { first_name: 'Ada', last_name: 'Lovelace', email: 'ada@example.com' },
-            coverLetterText: 'Dear Hiring Team...',
         });
         expect(result.coveredSkills).toEqual(['Java', 'PostgreSQL']);
         expect(result.missingSkills).toEqual(['Docker', 'Kubernetes']);
@@ -255,6 +254,14 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         expect(result.seniorityCues).toContain('Senior');
         expect(result.workFormatCues).toContain('Remote');
         expect(result.readiness.every((r) => r.ok)).toBe(true);
+
+        const summaryIssue = result.issues.find((i) => i.id === 'missing_summary');
+        const linksIssue = result.issues.find((i) => i.id === 'missing_links');
+        const eduIssue = result.issues.find((i) => i.id === 'missing_education');
+        expect(summaryIssue?.impactPts).toBe(0);
+        expect(linksIssue?.impactPts).toBe(0);
+        expect(eduIssue).toBeTruthy();
+        expect(result.issues.every((i) => !/[()]/.test(i.label))).toBe(true);
     });
 
     it('ReviewApplyPage supports uploading resume & cover letter, running analyzer & matcher, and submitting', async () => {
@@ -303,23 +310,50 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         Object.defineProperty(resumeInput.element, 'files', { value: [resumeFile], configurable: true });
         await resumeInput.trigger('change');
         await vi.waitFor(() => {
-            expect(wrapper.find('.upload-panel').exists()).toBe(true);
-        });
-        await wrapper.find('.upload-panel .primary-btn').trigger('click');
-        await vi.waitFor(() => {
             expect(store.profileResumes).toHaveLength(1);
         });
+        expect(wrapper.find('.upload-panel').exists()).toBe(false);
 
-        const analyzerBtn = wrapper.findAll('button').find((b) => b.text().includes('Run Analyzer'));
-        await analyzerBtn.trigger('click');
-        expect(wrapper.text()).toContain('Local Cosine Score');
-        expect(wrapper.text()).toContain('Covered Vacancy Skills');
+        const rememberCb = wrapper.find('.apply-remember-check input[type="checkbox"]');
+        await rememberCb.setValue(true);
+        expect(store.getProfileApplyDefaults(store.activeProfileId).resumeId).toBe(store.profileResumes[0].id);
+        expect(wrapper.find('#apply-profile-select').exists()).toBe(false);
+        expect(wrapper.find('button[aria-label="Delete selected resume"]').exists()).toBe(true);
+        expect(wrapper.text()).toContain('PDF Preview');
 
-        const matcherBtn = wrapper.findAll('button').find((b) => b.text().includes('Run Matcher'));
+        // Re-uploading the exact same filename is blocked as a duplicate
+        Object.defineProperty(resumeInput.element, 'files', { value: [resumeFile], configurable: true });
+        await resumeInput.trigger('change');
+        expect(store.profileResumes).toHaveLength(1);
+        expect(store.toasts.some((t) => t.message.includes('already exists'))).toBe(true);
+
+        await wrapper.find('button[data-step="2"]').trigger('click');
+
+        expect(wrapper.text()).toContain('Local Match');
+        expect(wrapper.text()).toContain('Matched Skills');
+
+        // Unflagged tailoring options (e.g. Condense to 1 Page) are disabled/unclickable
+        const condenseChip = wrapper.findAll('.chips-grid .platform-chip').find((b) => b.text().includes('Condense to 1 Page'));
+        expect(condenseChip.element.disabled).toBe(true);
+
+        // Clicking an individual missing skill updates the Has Missing Skill list, and clicking Has Missing Skill turns it green
+        const missingIssueRow = () => wrapper.findAll('.issue-interactive-row').find((b) => b.text().includes('Has Missing Skill'));
+        expect(missingIssueRow().text()).toContain('Docker');
+        const dockerChip = wrapper.findAll('.skill-chip--interactive').find((b) => b.text().includes('Docker'));
+        await dockerChip.trigger('click');
+        expect(dockerChip.classes()).toContain('is-selected');
+        expect(missingIssueRow().text()).not.toContain('Docker');
+
+        await missingIssueRow().trigger('click');
+        expect(missingIssueRow().classes()).toContain('is-selected');
+
+        const matcherBtn = wrapper.find('button[aria-label="Run AI Match"]');
         await matcherBtn.trigger('click');
         await vi.waitFor(() => {
-            expect(wrapper.text()).toContain('Overlap');
+            expect(wrapper.text()).toContain('AI Match');
         });
+
+        await wrapper.find('button[data-step="3"]').trigger('click');
 
         const coverFile = new File(['Dear Hiring Team, I bring strong TypeScript and Vue skills.'], 'cover.txt', {
             type: 'text/plain',
@@ -337,7 +371,9 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
             expect(apps[0].status).toBe('Draft');
         });
 
-        const submitBtn = wrapper.findAll('button').find((b) => b.text().includes('Confirm and Submit'));
+        await wrapper.find('button[data-step="4"]').trigger('click');
+
+        const submitBtn = wrapper.find('button[aria-label="Confirm and Submit"]');
         await submitBtn.trigger('click');
         await vi.waitFor(async () => {
             const apps = await db.applications.toArray();
@@ -368,7 +404,7 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
             },
         });
 
-        const addBtn = wrapper.findAll('button').find((b) => b.text().includes('Add Vacancy'));
+        const addBtn = wrapper.find('button[aria-label="Add Vacancy"]');
         await addBtn.trigger('click');
         expect(wrapper.find('#vac-form-title').exists()).toBe(true);
 
@@ -595,9 +631,9 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
 
         // Invert back to Irrelevant Sales Role and bulk delete + blacklist
         await invertBtn.trigger('click');
-        const delSelBtn = wrapper.find('.bulk-action-bar').findAll('button').find((b) => b.text() === 'Delete Selected');
+        const delSelBtn = wrapper.find('.bulk-action-bar button[aria-label="Delete Selected"]');
         await delSelBtn.trigger('click');
-        const confirmDelBtn = wrapper.findAll('.ao-modal-footer button').find((b) => b.text() === 'Delete Selected');
+        const confirmDelBtn = wrapper.find('.ao-modal-footer button[aria-label="Delete Selected"]');
         await confirmDelBtn.trigger('click');
 
         await vi.waitFor(() => {
@@ -705,7 +741,7 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         const origConfirm = window.confirm;
         window.confirm = () => true;
         try {
-            await wrapper.find('tbody tr button.clear-button').trigger('click');
+            await wrapper.find('tbody tr button[aria-label^="Delete application"]').trigger('click');
             await vi.waitFor(() => {
                 expect(wrapper.findAll('tbody tr')).toHaveLength(0);
             });
@@ -714,12 +750,21 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         }
     });
 
-    it('SettingsPage updates AutoApply timing presets and manages Vacancy URL Blacklist', async () => {
+    it('SettingsPage switches Production/Local server, syncs vacancies without extension, and manages Blacklist', async () => {
         const store = useAppStore();
         await store.loadSettings();
         await store.loadBlacklist();
 
         const wrapper = mount(SettingsPage);
+        await wrapper.find('#srv-env-prod').trigger('click');
+        await vi.waitFor(() => {
+            expect(store.settings.server_base_url).toBe('https://autooffer.23-95-238-107.sslip.io');
+        });
+        await wrapper.find('#srv-env-local').trigger('click');
+        await vi.waitFor(() => {
+            expect(store.settings.server_base_url).toBe('http://localhost:8080');
+        });
+
         await wrapper.find('#aa-set-preset').setValue('greedy');
         await vi.waitFor(() => {
             expect(store.settings.autoapply_speed_preset).toBe('greedy');

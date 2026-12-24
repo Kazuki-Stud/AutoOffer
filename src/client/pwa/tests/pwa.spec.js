@@ -44,7 +44,7 @@ describe('PWA Vue Components & Services (Real Backend)', () => {
         expect(wrapper.text()).toContain('Total Vacancies');
     });
 
-    it('AppHeader renders 5 navigation links, connection badge, and emits toggle-theme', async () => {
+    it('AppHeader renders 8 navigation links and emits toggle-theme', async () => {
         const router = createRouter({
             history: createMemoryHistory(),
             routes: [
@@ -59,12 +59,10 @@ describe('PWA Vue Components & Services (Real Backend)', () => {
         await router.isReady();
 
         const wrapper = mount(AppHeader, {
-            props: { theme: 'dark', connected: false },
+            props: { theme: 'dark' },
             global: { plugins: [router] },
         });
-        expect(wrapper.find('.hub-badge').text()).toBe('Extension Disconnected');
-        await wrapper.setProps({ connected: true });
-        expect(wrapper.find('.hub-badge').text()).toBe('Extension Connected');
+        expect(wrapper.find('.hub-badge').exists()).toBe(false);
         expect(wrapper.findAll('.pwa-nav-btn')).toHaveLength(8);
         await wrapper.find('.theme-toggle-pill').trigger('click');
         expect(wrapper.emitted('toggle-theme')).toHaveLength(1);
