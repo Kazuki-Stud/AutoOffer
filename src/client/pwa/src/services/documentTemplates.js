@@ -21,26 +21,32 @@ function templateCss(templateId) {
   .subtitle { color: #1d4ed8; font-weight: 700; margin-bottom: 3px; }
   .contact { font-size: 9pt; color: #111827; }
   h2 { text-transform: uppercase; letter-spacing: 0.05em; color: #1d4ed8; border-bottom: 1px solid #1d4ed8; padding-bottom: 2px; }
-  .exp-block { margin-bottom: 10px; }
+  .exp-block { margin-bottom: 11px; }
   .exp-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 2px; }
-  .exp-role { font-weight: 700; font-size: 10pt; color: #111827; }
-  .exp-date { font-size: 9pt; color: #1d4ed8; white-space: nowrap; }
-  .exp-overview { margin: 2px 0 3px 0; }
-  ul.exp-bullets { margin: 3px 0 4px 0; padding-left: 18px; }
-  ul.exp-bullets li { margin: 2px 0; font-size: 9.6pt; }
-  .exp-stack { font-size: 9.2pt; color: #111827; margin-top: 2px; }
-  .skill-group { margin: 2px 0; font-size: 9.6pt; }`;
+  .exp-role { font-weight: 700; font-size: 10.2pt; color: #111827; }
+  .exp-date { font-size: 9pt; color: #1d4ed8; white-space: nowrap; font-weight: 600; }
+  .exp-overview { margin: 2px 0 4px 0; font-size: 9.5pt; }
+  ul.exp-bullets { margin: 3px 0 5px 0; padding-left: 18px; }
+  ul.exp-bullets li { margin: 2px 0; font-size: 9.5pt; }
+  .exp-stack { font-size: 9.1pt; color: #111827; margin-top: 3px; }
+  .exp-stack strong { color: #1d4ed8; }
+  ul.skill-groups-list { margin: 3px 0 6px 0; padding-left: 18px; }
+  ul.skill-groups-list li { margin: 2px 0; font-size: 9.5pt; }
+  .skill-group { margin: 2px 0; font-size: 9.5pt; }
+  .edu-item { margin: 2px 0; font-size: 9.5pt; }`;
 
     if (templateId === 'modern_technical') {
         return `
   @page { margin: 13mm; }${shared}
-  body { line-height: 1.4; padding: 18px; }
-  .hero { border-left: 4px solid #1d4ed8; padding-left: 12px; margin-bottom: 12px; }
+  body { line-height: 1.42; padding: 18px; }
+  .hero { border-left: 4px solid #1d4ed8; padding-left: 12px; margin-bottom: 14px; }
   h1 { font-size: 18pt; }
   .subtitle { font-size: 11pt; }
-  h2 { font-size: 10pt; margin: 12px 0 6px 0; }
+  h2 { font-size: 10pt; margin: 13px 0 7px 0; border-bottom: 1.5px solid #1d4ed8; }
   p { font-size: 9.6pt; margin: 0 0 4px 0; }
-  .skill-badge { display: inline-block; border: 1px solid #1d4ed8; color: #1d4ed8; padding: 1px 7px; border-radius: 4px; font-size: 8.8pt; margin: 2px 4px 2px 0; }`;
+  .exp-block { border-left: 2px solid #1d4ed8; padding-left: 10px; }
+  .skill-group strong { color: #1d4ed8; }
+  .skill-badge { display: inline-block; border: 1px solid #1d4ed8; color: #1d4ed8; padding: 1px 7px; border-radius: 4px; font-size: 8.6pt; margin: 2px 4px 2px 0; }`;
     }
     if (templateId === 'compact_executive') {
         return `
@@ -48,9 +54,11 @@ function templateCss(templateId) {
   body { line-height: 1.34; padding: 15px; }
   .hero { text-align: center; border-bottom: 1.5px solid #111827; padding-bottom: 7px; margin-bottom: 10px; }
   h1 { font-size: 17pt; }
-  .subtitle { font-size: 10.5pt; }
+  .subtitle { font-size: 10.5pt; color: #111827; }
   h2 { font-size: 9.6pt; color: #111827; border-bottom: 1px solid #111827; margin: 10px 0 4px 0; }
-  p { font-size: 9.3pt; margin: 0 0 3px 0; }
+  p { font-size: 9.2pt; margin: 0 0 3px 0; }
+  .exp-date { color: #111827; }
+  .exp-stack strong { color: #111827; }
   .skill-badge { font-size: 9.2pt; margin-right: 8px; }`;
     }
     return `
@@ -64,6 +72,15 @@ function templateCss(templateId) {
   .skills { font-size: 9.6pt; }`;
 }
 
+function formatEducationHtml(line) {
+    const clean = String(line || '').trim();
+    const sepMatch = clean.match(/^(.+?)\s+([-\u2013\u2014])\s+(.+)$/);
+    if (sepMatch) {
+        return `<p class="edu-item"><strong>${escapeHtml(sepMatch[1])}</strong> ${escapeHtml(sepMatch[2])} ${escapeHtml(sepMatch[3])}</p>`;
+    }
+    return `<p class="edu-item">${escapeHtml(clean)}</p>`;
+}
+
 const ADDED_HIGHLIGHT_CSS = `
   .added-line { background: rgba(29, 78, 216, 0.08); border-left: 3px solid #1d4ed8; padding: 2px 6px; border-radius: 2px; }`;
 
@@ -74,10 +91,33 @@ function isLineHighlighted(text, highlightSet) {
 }
 
 const DOC_HEADINGS = {
-    en: { summary: 'Summary', skills: 'Skills', experience: 'Experience', details: 'Experience & Details', education: 'Education', stack: 'Stack' },
-    ru: { summary: 'Обо мне', skills: 'Навыки', experience: 'Опыт работы', details: 'Опыт и детали', education: 'Образование', stack: 'Стек' },
-    lt: { summary: 'Apie mane', skills: 'Įgūdžiai', experience: 'Darbo patirtis', details: 'Patirtis', education: 'Išsilavinimas', stack: 'Technologijos' },
+    en: { summary: 'Summary', skills: 'Skills', experience: 'Experience', details: 'Experience & Details', education: 'Education', links: 'Links', stack: 'Stack' },
+    ru: { summary: 'Обо мне', skills: 'Навыки', experience: 'Опыт работы', details: 'Опыт и детали', education: 'Образование', links: 'Ссылки', stack: 'Стек' },
+    lt: { summary: 'Apie mane', skills: 'Įgūdžiai', experience: 'Darbo patirtis', details: 'Patirtis', education: 'Išsilavinimas', links: 'Nuorodos', stack: 'Technologijos' },
 };
+
+function renderUnstructuredLines(lines, highlightSet) {
+    const chunks = [];
+    let openList = [];
+    const flushList = () => {
+        if (!openList.length) return;
+        chunks.push(`<ul class="exp-bullets">${openList.join('')}</ul>`);
+        openList = [];
+    };
+    for (const rawLine of lines || []) {
+        const clean = String(rawLine || '').trim();
+        if (!clean) continue;
+        if (/^[•\-*]\s+/.test(clean)) {
+            const text = clean.replace(/^[•\-*]\s+/, '').trim();
+            openList.push(`<li${isLineHighlighted(text, highlightSet) ? ' class="added-line"' : ''}>${escapeHtml(text)}</li>`);
+        } else {
+            flushList();
+            chunks.push(`<p${isLineHighlighted(clean, highlightSet) ? ' class="added-line"' : ''}>${escapeHtml(clean)}</p>`);
+        }
+    }
+    flushList();
+    return chunks.join('');
+}
 
 function detectDocLang(text) {
     const src = String(text || '');
@@ -138,13 +178,26 @@ export function evaluateResumeLayout({
 
     let skillsHtml = '';
     if (rawParsed.skillGroups?.length) {
-        skillsHtml = rawParsed.skillGroups
-            .map((g) => {
-                const lineText = `${g.label}: ${g.value}`;
-                const cls = isLineHighlighted(lineText, highlightSet) ? 'skill-group added-line' : 'skill-group';
-                return `<p class="${cls}"><strong>${escapeHtml(g.label)}:</strong> ${escapeHtml(g.value)}</p>`;
-            })
-            .join('');
+        if (templateId === 'modern_technical') {
+            skillsHtml = rawParsed.skillGroups
+                .map((g) => {
+                    const lineText = `${g.label}: ${g.value}`;
+                    const cls = isLineHighlighted(lineText, highlightSet) ? 'skill-group added-line' : 'skill-group';
+                    const items = g.value.split(/[,•·]+/).map((s) => s.trim()).filter(Boolean);
+                    const badges = items.map((s) => `<span class="skill-badge">${escapeHtml(s)}</span>`).join('');
+                    return `<div class="${cls}"><strong>${escapeHtml(g.label)}:</strong> ${badges || escapeHtml(g.value)}</div>`;
+                })
+                .join('');
+        } else {
+            const listItems = rawParsed.skillGroups
+                .map((g) => {
+                    const lineText = `${g.label}: ${g.value}`;
+                    const cls = isLineHighlighted(lineText, highlightSet) ? ' class="added-line"' : '';
+                    return `<li${cls}><strong>${escapeHtml(g.label)}:</strong> ${escapeHtml(g.value)}</li>`;
+                })
+                .join('');
+            skillsHtml = `<ul class="skill-groups-list">${listItems}</ul>`;
+        }
     } else if (rawParsed.skills?.length) {
         skillsHtml = templateId === 'modern_technical'
             ? rawParsed.skills.map((s) => `<span class="skill-badge">${escapeHtml(s)}</span>`).join('')
@@ -167,9 +220,22 @@ export function evaluateResumeLayout({
                 const overviewHtml = exp.overview
                     ? `<p class="exp-overview${isLineHighlighted(exp.overview, highlightSet) ? ' added-line' : ''}">${escapeHtml(exp.overview)}</p>`
                     : '';
-                const stackHtml = exp.stack
-                    ? `<div class="exp-stack"><strong>${escapeHtml(labels.stack)}:</strong> ${escapeHtml(exp.stack)}</div>`
-                    : '';
+                let stackHtml = '';
+                if (exp.stack) {
+                    const stackLine = `Stack: ${exp.stack}`;
+                    const stackCls = isLineHighlighted(stackLine, highlightSet) ? 'exp-stack added-line' : 'exp-stack';
+                    if (templateId === 'modern_technical') {
+                        const stackPills = exp.stack
+                            .split(/[,•·]+/)
+                            .map((s) => s.trim())
+                            .filter(Boolean)
+                            .map((s) => `<span class="skill-badge">${escapeHtml(s)}</span>`)
+                            .join('');
+                        stackHtml = `<div class="${stackCls}"><strong>${escapeHtml(labels.stack)}:</strong> ${stackPills || escapeHtml(exp.stack)}</div>`;
+                    } else {
+                        stackHtml = `<div class="${stackCls}"><strong>${escapeHtml(labels.stack)}:</strong> ${escapeHtml(exp.stack)}</div>`;
+                    }
+                }
                 return `<div class="exp-block">
   <div class="exp-head"><span class="exp-role">${escapeHtml(exp.role)}</span>${exp.dateRange ? `<span class="exp-date">${escapeHtml(exp.dateRange)}</span>` : ''}</div>
   ${overviewHtml}${bulletsHtml}${stackHtml}
@@ -177,16 +243,27 @@ export function evaluateResumeLayout({
             })
             .join('');
         experienceHtml = `<h2>${escapeHtml(labels.experience)}</h2>${blocks}`;
-    } else if (plainText && !rawParsed.summary && !rawParsed.skillGroups?.length && !rawParsed.education?.length) {
-        const fallbackBody = plainText
-            .split(/\r?\n/)
-            .map((line) => `<p${isLineHighlighted(line, highlightSet) ? ' class="added-line"' : ''}>${escapeHtml(line) || '&nbsp;'}</p>`)
-            .join('');
-        experienceHtml = `<h2>${escapeHtml(labels.details)}</h2>${fallbackBody}`;
+    }
+
+    let unstructuredHtml = '';
+    if (rawParsed.unstructured?.length) {
+        const body = renderUnstructuredLines(rawParsed.unstructured, highlightSet);
+        if (body) {
+            unstructuredHtml = `<h2>${escapeHtml(labels.details)}</h2>${body}`;
+        }
+    } else if (!experienceHtml && plainText && !rawParsed.summary && !rawParsed.skillGroups?.length && !rawParsed.education?.length) {
+        const fallbackBody = renderUnstructuredLines(plainText.split(/\r?\n/), highlightSet);
+        if (fallbackBody) {
+            unstructuredHtml = `<h2>${escapeHtml(labels.details)}</h2>${fallbackBody}`;
+        }
     }
 
     const educationHtml = rawParsed.education?.length
-        ? `<h2>${escapeHtml(labels.education)}</h2>${rawParsed.education.map((e) => `<p>${escapeHtml(e)}</p>`).join('')}`
+        ? `<h2>${escapeHtml(labels.education)}</h2>${rawParsed.education.map((e) => formatEducationHtml(e)).join('')}`
+        : '';
+
+    const linksHtml = rawParsed.links?.length
+        ? `<h2>${escapeHtml(labels.links)}</h2>${rawParsed.links.map((l) => `<p>${escapeHtml(l)}</p>`).join('')}`
         : '';
 
     const otherHtml = (rawParsed.other || [])
@@ -213,7 +290,9 @@ export function evaluateResumeLayout({
   ${summaryHtml}
   ${skillsHtml ? `<h2>${escapeHtml(labels.skills)}</h2>${skillsHtml}` : ''}
   ${experienceHtml}
+  ${unstructuredHtml}
   ${educationHtml}
+  ${linksHtml}
   ${otherHtml}
 </body>
 </html>`;
@@ -225,26 +304,64 @@ export function buildResumeHtml(options = {}) {
     return evaluateResumeLayout(options).html;
 }
 
-export function buildResumeMarkdown({ profile = {}, resume = {} }) {
+export function buildResumeMarkdown({ profile = {}, resume = {}, structuredOverride = null }) {
     const fullName =
         `${profile.first_name || ''} ${profile.last_name || ''}`.trim() ||
         profile.profile_name ||
         'Candidate';
     const contact = [profile.email, profile.phone, profile.location, profile.links].filter(Boolean).join(' | ');
-    const skills = Array.isArray(resume.skills) ? resume.skills : [];
+    const parsed = structuredOverride || parseResumeStructure(resume.plain_text || '', {
+        summary: resume.summary || '',
+        skills: Array.isArray(resume.skills) ? resume.skills : [],
+        profile,
+    });
+    const roleHeading = parsed.jobTitle || resume.title || '';
 
-    return [
+    const parts = [
         `# ${fullName}`,
-        resume.title ? `**${resume.title}**` : '',
+        roleHeading ? `**${roleHeading}**` : '',
         contact,
-        '',
-        resume.summary ? `## Summary\n${resume.summary}\n` : '',
-        skills.length ? `## Skills\n${skills.join(' · ')}\n` : '',
-        '## Experience & Details',
-        (resume.plain_text || '').trim(),
-    ]
-        .filter((s) => s !== '')
-        .join('\n');
+    ].filter(Boolean);
+
+    if (parsed.summary) {
+        parts.push('', '## Summary', parsed.summary);
+    }
+
+    if (parsed.skillGroups?.length) {
+        parts.push('', '## Skills', ...parsed.skillGroups.map((g) => `* **${g.label}:** ${g.value}`));
+    } else if (parsed.skills?.length) {
+        parts.push('', '## Skills', parsed.skills.join(', '));
+    }
+
+    if (parsed.experience?.length) {
+        parts.push('', '## Experience');
+        for (const exp of parsed.experience) {
+            parts.push('', `### ${exp.role}`);
+            if (exp.dateRange) parts.push(exp.dateRange);
+            if (exp.overview) parts.push(exp.overview);
+            if (exp.bullets?.length) {
+                parts.push('', ...exp.bullets.map((b) => `* ${b}`));
+            }
+            if (exp.stack) parts.push('', `**Stack:** ${exp.stack}`);
+        }
+    } else if (parsed.unstructured?.length) {
+        parts.push('', '## Experience & Details', ...parsed.unstructured);
+    } else if ((resume.plain_text || '').trim()) {
+        parts.push('', '## Experience & Details', (resume.plain_text || '').trim());
+    }
+
+    if (parsed.education?.length) {
+        parts.push('', '## Education', ...parsed.education.map((e) => {
+            const m = e.match(/^(.+?)\s+([-\u2013\u2014])\s+(.+)$/);
+            return m ? `**${m[1]}** ${m[2]} ${m[3]}` : e;
+        }));
+    }
+
+    if (parsed.links?.length) {
+        parts.push('', '## Links', ...parsed.links);
+    }
+
+    return parts.join('\n').trim();
 }
 
 export function buildCoverLetterHtml({ profile = {}, vacancyTitle = '', companyName = '', bodyText = '', templateId = 'formal_corporate' }) {
@@ -278,6 +395,26 @@ export function buildCoverLetterHtml({ profile = {}, vacancyTitle = '', companyN
   ${paragraphs}
 </body>
 </html>`;
+}
+
+export function buildCoverLetterMarkdown({ profile = {}, vacancyTitle = '', companyName = '', bodyText = '' }) {
+    const fullName =
+        `${profile.first_name || ''} ${profile.last_name || ''}`.trim() ||
+        profile.profile_name ||
+        'Candidate';
+    const contact = [profile.email, profile.phone, profile.location, profile.links].filter(Boolean).join(' | ');
+    const subtitle = [vacancyTitle, companyName].filter(Boolean).join(' · ');
+    const resolvedBody = String(bodyText || '').replaceAll('[Your Name]', fullName).trim();
+
+    return [
+        `# ${fullName}`,
+        subtitle ? `**Re: ${subtitle}**` : '',
+        contact,
+        '',
+        resolvedBody,
+    ]
+        .filter((s) => s !== '')
+        .join('\n');
 }
 
 export function downloadTextArtifact(filename, content, mimeType = 'text/markdown;charset=utf-8') {

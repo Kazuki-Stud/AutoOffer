@@ -51,121 +51,107 @@
             <!-- Step 1: Resume -->
             <div v-if="currentStep === 1" class="pwa-card">
                 <div class="card-header-bar">
-                    <h2>Resume</h2>
-                </div>
-
-                <div class="apply-form-stack">
-                    <div class="form-field">
-                        <label for="apply-resume-select">Resume Variant ({{ activeProfileObj.profile_name || 'Default' }})</label>
-                        <div class="apply-select-action-row">
-                            <select
-                                id="apply-resume-select"
-                                v-model="selectedResumeId"
-                                class="form-select"
-                                @change="onResumeChanged"
-                            >
-                                <option v-if="!store.profileResumes.length" value="">
-                                    No resume variants — upload one below
-                                </option>
-                                <option v-for="r in store.profileResumes" :key="r.id" :value="r.id">
-                                    {{ r.title }}{{ r.file_name ? ` (${r.file_name})` : '' }}
-                                </option>
-                            </select>
-                            <div v-if="activeResume" class="apply-inline-actions">
-                                <button
-                                    type="button"
-                                    class="secondary-btn btn-xs"
-                                    @click="showResumeUploader = !showResumeUploader"
-                                >
-                                    {{ showResumeUploader ? 'Close' : 'Upload' }}
-                                </button>
-                                <button
-                                    type="button"
-                                    class="clear-button btn-xs"
-                                    aria-label="Delete selected resume"
-                                    @click="deleteSelectedResume"
-                                >
-                                    Delete
-                                </button>
-                            </div>
-                        </div>
-                        <label v-if="selectedResumeId" class="inline-check apply-remember-check">
-                            <input
-                                v-model="rememberResume"
-                                type="checkbox"
-                                @change="onRememberResumeToggle"
-                            />
-                            <span>Remember this resume as default for "{{ activeProfileObj.profile_name || 'Default' }}"</span>
-                        </label>
+                    <div>
+                        <h2>Resume</h2>
+                        <span class="status-msg">PDF Preview</span>
                     </div>
-
-                    <input
-                        ref="resumeFileInput"
-                        type="file"
-                        accept=".pdf,.doc,.docx,.txt,.md"
-                        class="ao-hidden-input"
-                        aria-label="Upload resume file"
-                        @change="onResumeFilePicked"
-                    />
-
-                    <div v-if="!activeResume || showResumeUploader" class="apply-upload-box">
-                        <div v-if="activeResume" class="ai-match-header">
-                            <strong>Upload New Resume File</strong>
-                            <button type="button" class="secondary-btn btn-xs" @click="showResumeUploader = false">
-                                Cancel
-                            </button>
-                        </div>
+                    <div class="ai-letter-actions">
+                        <select
+                            v-model="selectedResumeTemplate"
+                            class="form-select ao-select-compact"
+                            aria-label="Resume template"
+                            @change="onTemplateOrPagesChanged"
+                        >
+                            <option v-for="tpl in RESUME_TEMPLATES" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
+                        </select>
+                        <select
+                            v-model.number="targetPages"
+                            class="form-select ao-select-compact"
+                            aria-label="Allowed pages"
+                            @change="onTemplateOrPagesChanged"
+                        >
+                            <option :value="0">Auto Pages</option>
+                            <option :value="1">1 Page Max</option>
+                            <option :value="2">2 Pages Max</option>
+                        </select>
                         <button
                             type="button"
-                            class="apply-dropzone"
-                            :disabled="uploadingResume"
-                            @click="triggerResumeUpload"
+                            class="secondary-btn btn-xs"
+                            aria-label="Upload resume"
+                            @click="activeResume ? (showResumeUploader = !showResumeUploader) : triggerResumeUpload()"
                         >
-                            <span class="apply-dropzone-title">
-                                {{ uploadingResume ? 'Uploading & analyzing...' : 'Click to choose a resume file (PDF, DOCX, TXT, MD)' }}
-                            </span>
-                            <span class="status-msg">Uploaded &amp; extracted locally (max 10 MB)</span>
+                            {{ showResumeUploader ? 'Close' : 'Upload' }}
                         </button>
+                        <template v-if="activeResume">
+                            <DocExportMenu @export="exportSelectedResume" />
+                            <button
+                                type="button"
+                                class="vacancy-icon-btn vacancy-icon-btn--danger"
+                                aria-label="Delete selected resume"
+                                title="Delete selected resume"
+                                @click="deleteSelectedResume"
+                            >
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polyline points="3 6 5 6 21 6" />
+                                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                                    <line x1="10" y1="11" x2="10" y2="17" />
+                                    <line x1="14" y1="11" x2="14" y2="17" />
+                                </svg>
+                            </button>
+                        </template>
                     </div>
                 </div>
 
-                <div v-if="activeResume" class="apply-pdf-preview-box ao-section-spaced">
-                    <div class="apply-pdf-preview-header">
-                        <strong>PDF Preview</strong>
-                        <div class="ai-letter-actions">
-                            <select
-                                v-model="selectedResumeTemplate"
-                                class="form-select ao-select-compact"
-                                aria-label="Resume template"
-                                @change="onTemplateOrPagesChanged"
-                            >
-                                <option v-for="tpl in RESUME_TEMPLATES" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
-                            </select>
-                            <select
-                                v-model.number="targetPages"
-                                class="form-select ao-select-compact"
-                                aria-label="Allowed pages"
-                                @change="onTemplateOrPagesChanged"
-                            >
-                                <option :value="0">Auto Pages</option>
-                                <option :value="1">1 Page Max</option>
-                                <option :value="2">2 Pages Max</option>
-                            </select>
-                            <button type="button" class="secondary-btn btn-xs" @click="exportSelectedResumePdf">
-                                Print / Save PDF
-                            </button>
-                        </div>
+                <input
+                    ref="resumeFileInput"
+                    type="file"
+                    accept=".pdf,.doc,.docx,.txt,.md"
+                    class="ao-hidden-input"
+                    aria-label="Upload resume file"
+                    @change="onResumeFilePicked"
+                />
+
+                <div v-if="!activeResume || showResumeUploader" class="apply-upload-box" style="margin-bottom: 14px;">
+                    <div v-if="activeResume" class="ai-match-header">
+                        <strong>Upload New Resume File</strong>
+                        <button type="button" class="secondary-btn btn-xs" @click="showResumeUploader = false">
+                            Cancel
+                        </button>
                     </div>
-                    <div v-if="resumeLayoutInfo.summaryDropped" class="status-msg">
+                    <button
+                        type="button"
+                        class="apply-dropzone"
+                        :disabled="uploadingResume"
+                        @click="triggerResumeUpload"
+                    >
+                        <span class="apply-dropzone-title">
+                            {{ uploadingResume ? 'Uploading & analyzing...' : 'Click to choose a resume file (PDF, DOCX, TXT, MD)' }}
+                        </span>
+                        <span class="status-msg">Uploaded &amp; extracted locally (max 10 MB)</span>
+                    </button>
+                </div>
+
+                <template v-if="store.profileResumes.length">
+                    <div v-if="resumeLayoutInfo.summaryDropped" class="status-msg" style="margin-bottom: 8px;">
                         Summary omitted automatically to fit the 1-page limit.
                     </div>
-                    <iframe
-                        :srcdoc="resumeLayoutInfo.html"
-                        title="PDF Preview"
-                        class="apply-pdf-preview-frame"
-                        @load="fitPreviewFrame"
-                    ></iframe>
-                </div>
+                    <DocCarousel
+                        v-model:selected-id="selectedResumeId"
+                        :items="store.profileResumes"
+                        :render-html-fn="renderResumeItemHtml"
+                        :get-title-fn="(r) => r.title || 'Resume'"
+                        :get-subtitle-fn="getResumeSlideSubtitle"
+                        @update:selected-id="onResumeChanged"
+                    />
+                    <label v-if="selectedResumeId" class="inline-check apply-remember-check" style="margin-top: 10px;">
+                        <input
+                            v-model="rememberResume"
+                            type="checkbox"
+                            @change="onRememberResumeToggle"
+                        />
+                        <span>Remember resume &amp; template settings for "{{ activeProfileObj.profile_name || 'Default' }}"</span>
+                    </label>
+                </template>
 
                 <div class="apply-step-footer">
                     <span></span>
@@ -181,8 +167,17 @@
                     <h2>Match &amp; Tailor</h2>
                     <div class="ai-letter-actions">
                         <span v-if="aiStageLabel" class="ai-stage-pill">{{ aiStageLabel }}</span>
-                        <button type="button" class="primary-btn" :disabled="evaluating" @click="runMatcher">
-                            {{ evaluating ? 'Running AI Match...' : 'Run AI Match' }}
+                        <button
+                            v-if="cvSessionId || tailoredCvResult"
+                            type="button"
+                            class="secondary-btn"
+                            aria-label="Reset tailoring session"
+                            @click="resetCvSession"
+                        >
+                            Reset
+                        </button>
+                        <button type="button" class="primary-btn" :disabled="evaluating" aria-label="Run AI Match" @click="runMatcher">
+                            {{ evaluating ? 'Matching...' : 'Match' }}
                         </button>
                     </div>
                 </div>
@@ -192,23 +187,27 @@
                         <div class="analyzer-metrics-row">
                             <div class="metric-box">
                                 <span class="metric-label">Local Match</span>
-                                <span class="metric-value">{{ analysisResult.cosineScore }}%</span>
+                                <span class="metric-value">
+                                    {{ analysisResult.cosineScore }}%<template v-if="tailoredAnalysisResult"> → {{ tailoredAnalysisResult.cosineScore }}%</template>
+                                </span>
                             </div>
                             <div class="metric-box">
                                 <span class="metric-label">Skill Coverage</span>
-                                <span class="metric-value">{{ analysisResult.skillCoverage }}%</span>
+                                <span class="metric-value">
+                                    {{ analysisResult.skillCoverage }}%<template v-if="tailoredAnalysisResult"> → {{ tailoredAnalysisResult.skillCoverage }}%</template>
+                                </span>
                             </div>
                             <div class="metric-box">
-                                <span class="metric-label">{{ matchResult ? 'AI Match' : 'Vacancy / Resume Words' }}</span>
+                                <span class="metric-label">{{ matchResult ? 'AI Match' : 'Potential Score' }}</span>
                                 <span class="metric-value">
-                                    {{ matchResult ? `${matchResult.score}%` : `${analysisResult.vacancyWordCount} / ${analysisResult.resumeWordCount}` }}
+                                    {{ matchResult ? `${matchResult.score}%` : `${analysisResult.potentialScore}%` }}
                                 </span>
                             </div>
                         </div>
 
                         <div class="ai-skills-columns">
                             <div>
-                                <div class="ai-sub-label">Matched Skills ({{ combinedMatchedSkills.length }})</div>
+                                <div class="ai-sub-label">Matched Skills · {{ combinedMatchedSkills.length }}</div>
                                 <div class="skill-chips-row">
                                     <span
                                         v-for="s in combinedMatchedSkills"
@@ -222,18 +221,57 @@
                                 </div>
                             </div>
                             <div>
-                                <div class="ai-sub-label">Missing Skills ({{ combinedMissingSkills.length }})</div>
+                                <div class="ai-match-header" style="margin-bottom: 6px;">
+                                    <div class="ai-sub-label" style="margin-bottom: 0;">
+                                        Missing Skills · {{ remainingMissingSkillsCount }} — click to add to AI request
+                                    </div>
+                                    <button
+                                        v-if="combinedMissingSkills.length"
+                                        type="button"
+                                        class="clear-filters-link"
+                                        @click="toggleAllMissingSkills"
+                                    >
+                                        {{ allMissingSkillsSelected ? 'Clear' : 'Select all' }}
+                                    </button>
+                                </div>
                                 <div class="skill-chips-row">
-                                    <span
+                                    <button
                                         v-for="s in combinedMissingSkills"
                                         :key="`x-${s.name}`"
-                                        class="skill-chip missing"
-                                        :class="{ 'skill-chip--ai': s.aiGuessed }"
+                                        type="button"
+                                        class="skill-chip missing skill-chip--interactive"
+                                        :class="{ 'skill-chip--ai': s.aiGuessed, 'is-selected': selectedMissingSkills.has(s.name) }"
+                                        :aria-pressed="selectedMissingSkills.has(s.name) ? 'true' : 'false'"
+                                        :title="`Click to ${selectedMissingSkills.has(s.name) ? 'remove' : 'include'} ${s.name} in AI tailoring request`"
+                                        @click="toggleMissingSkill(s.name)"
                                     >
-                                        {{ s.name }}<sup v-if="s.aiGuessed" class="skill-ai-tag">AI</sup>
-                                    </span>
-                                    <span v-if="!combinedMissingSkills.length" class="status-msg">None detected</span>
+                                        <span>{{ selectedMissingSkills.has(s.name) ? '✓' : '+' }} {{ s.name }}</span>
+                                        <sup v-if="s.aiGuessed" class="skill-ai-tag">AI</sup>
+                                    </button>
+                                    <span v-if="!combinedMissingSkills.length" class="status-msg">All detected skills covered</span>
                                 </div>
+                            </div>
+                        </div>
+
+                        <div v-if="activeIssues.length" style="margin-top: 4px;">
+                            <div class="ai-sub-label">Score Impact &amp; Negative Issues — click any issue to add fix to AI request</div>
+                            <div class="issues-interactive-list">
+                                <button
+                                    v-for="issue in activeIssues"
+                                    :key="issue.id"
+                                    type="button"
+                                    class="issue-interactive-row"
+                                    :class="{ 'is-selected': isIssueSelected(issue) }"
+                                    :aria-pressed="isIssueSelected(issue) ? 'true' : 'false'"
+                                    :title="`Click to ${isIssueSelected(issue) ? 'remove' : 'add'} fix for: ${issue.label}`"
+                                    @click="toggleIssueSelection(issue)"
+                                >
+                                    <span class="issue-row-main">
+                                        <span class="issue-check-glyph">{{ isIssueSelected(issue) ? '✓' : '+' }}</span>
+                                        <span>{{ issue.label }}</span>
+                                    </span>
+                                    <span class="issue-impact-badge">{{ issue.impactPts }} pts</span>
+                                </button>
                             </div>
                         </div>
 
@@ -242,42 +280,52 @@
                                 <span>{{ item.ok ? '✓' : '○' }}</span>
                                 <span>{{ item.label }}</span>
                             </li>
-                            <li v-for="sec in analysisResult.structure?.missingSections || []" :key="`ms-${sec.key}`">
-                                <span>○</span>
-                                <span>Resume structure missing: {{ sec.label }}</span>
-                            </li>
                         </ul>
                     </div>
                 </div>
 
-                <div class="apply-form-stack ao-section-spaced">
+                <div class="ao-section-spaced apply-analysis-body">
+                    <div>
+                        <div class="ai-sub-label">Interactive AI Tailoring Actions</div>
+                        <div class="chips-grid">
+                            <button
+                                v-for="act in TAILOR_ACTION_OPTIONS"
+                                :key="act.id"
+                                type="button"
+                                class="platform-chip"
+                                :class="{ selected: isTailorActionEnabled(act) && selectedTailorActions.has(act.id) }"
+                                :disabled="!isTailorActionEnabled(act)"
+                                :aria-pressed="isTailorActionEnabled(act) && selectedTailorActions.has(act.id) ? 'true' : 'false'"
+                                :title="isTailorActionEnabled(act) ? act.prompt : 'Not flagged for this resume and vacancy'"
+                                @click="toggleTailorAction(act.id)"
+                            >
+                                {{ isTailorActionEnabled(act) && selectedTailorActions.has(act.id) ? '✓' : '+' }} {{ act.label }}
+                            </button>
+                        </div>
+                    </div>
+
                     <div class="apply-tailor-bar">
                         <div class="form-field">
-                            <label for="cv-strategy-select">CV Tailoring Strategy</label>
-                            <select
-                                id="cv-strategy-select"
-                                v-model="cvStrategy"
-                                class="form-select"
-                                @change="onCvStrategyChanged"
-                            >
-                                <option value="add_same_skill_bullets">Add Bullets Using Existing Skills</option>
-                                <option value="bridge_missing_skills">Highlight Transferable / Adjacent Skills</option>
-                                <option value="summary_and_keywords">Summary &amp; Keyword Alignment</option>
-                                <option value="conservative">Conservative (Minimal Edits)</option>
-                                <option value="assertive">Assertive (Stronger Impact Verbs)</option>
-                            </select>
+                            <label for="cv-additional-prompt">Assembled AI Request &amp; Custom Notes · {{ activeAiLabel }}</label>
+                            <textarea
+                                id="cv-additional-prompt"
+                                v-model="cvAdditionalPrompt"
+                                rows="2"
+                                placeholder="Click missing skills, negative issues, or action chips above — or write custom tailoring instructions..."
+                            ></textarea>
                         </div>
-                        <button type="button" class="primary-btn" :disabled="tailoringCv" @click="runCvTailoring">
-                            {{ tailoringCv ? 'Tailoring...' : 'Tailor Resume' }}
+                        <button type="button" class="primary-btn" :disabled="tailoringCv" aria-label="Tailor Resume" @click="runCvTailoring">
+                            {{ tailoringCv ? 'Tailoring...' : 'Tailor' }}
                         </button>
                     </div>
+
                     <label class="inline-check apply-remember-check">
                         <input
                             v-model="rememberCvStrategy"
                             type="checkbox"
                             @change="onRememberCvStrategyToggle"
                         />
-                        <span>Remember this strategy for this profile</span>
+                        <span>Remember selected tailoring actions &amp; template for "{{ activeProfileObj.profile_name || 'Default' }}"</span>
                     </label>
                 </div>
 
@@ -292,52 +340,75 @@
                             </span>
                         </div>
                         <div class="ai-letter-actions">
-                            <button type="button" class="secondary-btn btn-xs" @click="exportTailoredResume('pdf')">Print / Save PDF</button>
-                            <button type="button" class="primary-btn btn-xs" @click="saveTailoredResumeAsVariant">
-                                Save as New Variant
+                            <select
+                                v-model="selectedResumeTemplate"
+                                class="form-select ao-select-compact"
+                                aria-label="Tailored resume template"
+                                @change="onTemplateOrPagesChanged"
+                            >
+                                <option v-for="tpl in RESUME_TEMPLATES" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
+                            </select>
+                            <select
+                                v-model.number="targetPages"
+                                class="form-select ao-select-compact"
+                                aria-label="Tailored allowed pages"
+                                @change="onTemplateOrPagesChanged"
+                            >
+                                <option :value="0">Auto Pages</option>
+                                <option :value="1">1 Page Max</option>
+                                <option :value="2">2 Pages Max</option>
+                            </select>
+                            <DocExportMenu @export="exportTailoredResume" />
+                            <button type="button" class="primary-btn btn-xs" aria-label="Save as New Variant" @click="saveTailoredResumeAsVariant">
+                                Save
                             </button>
                         </div>
                     </div>
 
-                    <div class="apply-pdf-preview-box">
-                        <div class="apply-pdf-preview-header">
-                            <strong>PDF Preview (Added lines highlighted)</strong>
-                            <div class="ai-letter-actions">
-                                <select
-                                    v-model="selectedResumeTemplate"
-                                    class="form-select ao-select-compact"
-                                    aria-label="Tailored resume template"
-                                    @change="onTemplateOrPagesChanged"
-                                >
-                                    <option v-for="tpl in RESUME_TEMPLATES" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
-                                </select>
-                                <select
-                                    v-model.number="targetPages"
-                                    class="form-select ao-select-compact"
-                                    aria-label="Tailored allowed pages"
-                                    @change="onTemplateOrPagesChanged"
-                                >
-                                    <option :value="0">Auto Pages</option>
-                                    <option :value="1">1 Page Max</option>
-                                    <option :value="2">2 Pages Max</option>
-                                </select>
+                    <div v-if="tailoredLayoutInfo.summaryDropped" class="status-msg">
+                        Summary omitted automatically to fit the 1-page limit.
+                    </div>
+                    <DocPreviewFrame
+                        :html="tailoredLayoutInfo.html"
+                        :title="`${activeResume?.title || 'Resume'} · Tailored`"
+                        :subtitle="`Added lines highlighted · ${tailoredCvMetrics.similarityPct}% similar`"
+                        frame-title="Tailored Resume PDF Preview"
+                    />
+
+                    <details v-if="tailoredCvResult.structured?.experience?.length" class="apply-dropdown">
+                        <summary class="apply-dropdown-summary">
+                            <span>Experience Bullets &amp; Skill-Stack Sync</span>
+                            <span class="status-msg">Remove a bullet to prune reliant skills</span>
+                        </summary>
+                        <div class="apply-dropdown-body">
+                            <div
+                                v-for="(exp, jIdx) in tailoredCvResult.structured.experience"
+                                :key="`${exp.role}-${jIdx}`"
+                                class="aa-batch-card"
+                            >
+                                <div class="aa-item-head">
+                                    <strong>{{ exp.role }}</strong>
+                                    <span v-if="exp.stack" class="status-msg"><strong>Stack:</strong> {{ exp.stack }}</span>
+                                </div>
+                                <div v-for="(bullet, bIdx) in exp.bullets" :key="`${jIdx}-${bIdx}`" class="aa-unknown-field-row">
+                                    <span class="aa-unknown-field-info">{{ bullet }}</span>
+                                    <button
+                                        type="button"
+                                        class="secondary-btn btn-xs"
+                                        aria-label="Remove bullet point"
+                                        @click="removeTailoredBullet(jIdx, bIdx)"
+                                    >
+                                        Remove Bullet
+                                    </button>
+                                </div>
                             </div>
                         </div>
-                        <div v-if="tailoredLayoutInfo.summaryDropped" class="status-msg">
-                            Summary omitted automatically to fit the 1-page limit.
-                        </div>
-                        <iframe
-                            :srcdoc="tailoredLayoutInfo.html"
-                            title="Tailored Resume PDF Preview"
-                            class="apply-pdf-preview-frame"
-                            @load="fitPreviewFrame"
-                        ></iframe>
-                    </div>
+                    </details>
 
                     <details class="apply-dropdown">
                         <summary class="apply-dropdown-summary">
-                            <span>Text Diff &amp; Export Formats</span>
-                            <span class="status-msg">.doc / .md / Template</span>
+                            <span>Text Diff &amp; Change Rationale</span>
+                            <span class="status-msg">+{{ tailoredCvMetrics.addedLines }} / -{{ tailoredCvMetrics.removedLines }} lines</span>
                         </summary>
                         <div class="apply-dropdown-body">
                             <div v-if="tailoredCvResult.change_rationale?.length" class="status-msg">
@@ -354,24 +425,16 @@
                                     <span>{{ line.text || ' ' }}</span>
                                 </div>
                             </div>
-                            <div class="ai-letter-actions">
-                                <select v-model="selectedResumeTemplate" class="form-select ao-select-compact" aria-label="Resume rebuild template">
-                                    <option v-for="tpl in RESUME_TEMPLATES" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
-                                </select>
-                                <button type="button" class="secondary-btn btn-xs" @click="exportTailoredResume('doc')">Export .doc</button>
-                                <button type="button" class="secondary-btn btn-xs" @click="exportTailoredResume('md')">Export .md</button>
-                            </div>
                         </div>
                     </details>
                 </div>
 
                 <details class="apply-dropdown ao-section-spaced">
                     <summary class="apply-dropdown-summary">
-                        <span>Optional AI Prompts &amp; Session</span>
-                        <span class="status-msg">{{ matchAdditionalPrompt || cvAdditionalPrompt ? 'Custom instructions active' : 'Default' }}</span>
+                        <span>Optional Matcher Instructions</span>
+                        <span class="status-msg">{{ matchAdditionalPrompt ? 'Custom instructions active' : 'Default' }}</span>
                     </summary>
                     <div class="apply-dropdown-body">
-                        <span class="status-msg">Engine: {{ activeAiLabel }}</span>
                         <div class="apply-form-stack">
                             <div class="form-field">
                                 <label for="match-additional-prompt">Matcher Prompt Instructions</label>
@@ -382,20 +445,6 @@
                                     placeholder="e.g. Weight PostgreSQL and Docker higher"
                                 />
                             </div>
-                            <div class="form-field">
-                                <label for="cv-additional-prompt">CV Tailoring Instructions</label>
-                                <input
-                                    id="cv-additional-prompt"
-                                    v-model="cvAdditionalPrompt"
-                                    type="text"
-                                    placeholder="e.g. Emphasize PostgreSQL query optimization"
-                                />
-                            </div>
-                        </div>
-                        <div v-if="cvSessionId" class="ai-letter-actions">
-                            <button type="button" class="secondary-btn btn-xs" @click="resetCvSession">
-                                New Draft Session
-                            </button>
                         </div>
                     </div>
                 </details>
@@ -416,26 +465,39 @@
                     <h2>Cover Letter</h2>
                     <div class="ai-letter-actions">
                         <button
-                            v-if="coverLetterFileName || letterText.trim()"
                             type="button"
-                            class="secondary-btn btn-xs"
-                            @click="showCoverUploader = !showCoverUploader"
+                            class="secondary-btn"
+                            aria-label="Upload cover letter file"
+                            @click="triggerCoverUpload"
                         >
-                            {{ showCoverUploader ? 'Close' : 'Upload' }}
+                            Upload
                         </button>
                         <button
                             v-if="coverLetterFileName"
                             type="button"
-                            class="clear-button btn-xs"
+                            class="vacancy-icon-btn vacancy-icon-btn--danger"
+                            aria-label="Remove attached file"
+                            :title="`Remove ${coverLetterFileName}`"
                             @click="clearCoverFile"
                         >
-                            Remove File
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="3 6 5 6 21 6" />
+                                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                                <line x1="10" y1="11" x2="10" y2="17" />
+                                <line x1="14" y1="11" x2="14" y2="17" />
+                            </svg>
                         </button>
-                        <button type="button" class="secondary-btn" :disabled="generating" @click="generateLetter">
-                            {{ generating ? 'Generating...' : (letterText.trim() ? 'Regenerate with AI' : 'Generate with AI') }}
+                        <button
+                            type="button"
+                            class="secondary-btn"
+                            aria-label="Reset cover letter"
+                            @click="onCoverHeaderReset"
+                        >
+                            Reset
                         </button>
-                        <button type="button" class="primary-btn" :disabled="savingLetter" @click="saveLetterDraft(true)">
-                            {{ savingLetter ? 'Saving...' : 'Save Draft' }}
+                        <DocExportMenu v-if="hasCoverLetterPreview || coverChoice === 'template'" @export="exportCoverLetter" />
+                        <button type="button" class="primary-btn" :disabled="savingLetter" aria-label="Save Draft" @click="saveLetterDraft(true)">
+                            {{ savingLetter ? 'Saving...' : 'Save' }}
                         </button>
                     </div>
                 </div>
@@ -449,201 +511,270 @@
                     @change="onCoverFilePicked"
                 />
 
-                <div v-if="!(coverLetterFileName || letterText.trim()) || showCoverUploader" class="apply-upload-box apply-form-stack" style="margin-bottom: 14px;">
-                    <div v-if="coverLetterFileName || letterText.trim()" class="ai-match-header">
-                        <strong>Upload New Cover Letter File</strong>
-                        <button type="button" class="secondary-btn btn-xs" @click="showCoverUploader = false">Cancel</button>
-                    </div>
-                    <button type="button" class="apply-dropzone" @click="triggerCoverUpload">
-                        <span class="apply-dropzone-title">Upload Cover Letter File (PDF, DOCX, TXT, MD)</span>
-                        <span class="status-msg">Or write / generate your letter below</span>
-                    </button>
-                </div>
+                <div class="doc-carousel">
+                    <div class="profile-carousel-bar">
+                        <button
+                            type="button"
+                            class="profile-carousel-nav-btn"
+                            aria-label="Previous cover letter option"
+                            @click="goToCoverChoiceSlide(coverChoiceIndex - 1)"
+                        >
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="m15 18-6-6 6-6" />
+                            </svg>
+                        </button>
 
-                <div class="ai-letter-panel apply-letter-box">
-                    <label for="apply-letter-textarea" class="sr-only">Tailored Cover Letter Draft</label>
-                    <textarea
-                        id="apply-letter-textarea"
-                        v-model="letterText"
-                        rows="8"
-                        placeholder="Write your cover letter, click Generate with AI, or upload a file above..."
-                    ></textarea>
-                    <div class="ai-match-header">
-                        <span class="status-msg">{{ letterWordCount }} words · {{ isLetterDirty ? 'Unsaved edits' : 'Saved' }}</span>
-                        <span class="status-msg">{{ letterStatus }}</span>
-                    </div>
-                    <div v-if="letterText.trim() && coverStructure.missingSections.length" class="status-msg">
-                        Missing cover letter blocks: {{ coverStructure.missingSections.map((s) => s.label).join(', ') }}
-                    </div>
-                </div>
+                        <div class="profile-carousel-slide-info">
+                            <strong class="profile-carousel-title">{{ currentCoverChoice.label }}</strong>
+                            <span class="doc-carousel-counter">{{ coverChoiceIndex + 1 }} / {{ COVER_CHOICES.length }}</span>
+                        </div>
 
-                <div v-if="hasCoverLetterPreview" class="apply-pdf-preview-box ao-section-spaced">
-                    <div class="apply-pdf-preview-header">
-                        <strong>Cover Letter PDF Preview</strong>
-                        <button type="button" class="secondary-btn btn-xs" @click="exportCoverLetter('pdf')">
-                            Print / Save PDF
+                        <button
+                            type="button"
+                            class="profile-carousel-nav-btn"
+                            aria-label="Next cover letter option"
+                            @click="goToCoverChoiceSlide(coverChoiceIndex + 1)"
+                        >
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="m9 18 6-6-6-6" />
+                            </svg>
                         </button>
                     </div>
-                    <iframe
-                        v-if="coverPdfBlobUrl"
-                        :src="coverPdfBlobUrl"
-                        title="Cover Letter PDF Preview"
-                        class="apply-pdf-preview-frame"
-                        @load="fitPreviewFrame"
-                    ></iframe>
-                    <iframe
-                        v-else
-                        :srcdoc="coverPreviewHtml"
-                        title="Cover Letter PDF Format Preview"
-                        class="apply-pdf-preview-frame"
-                        @load="fitPreviewFrame"
-                    ></iframe>
-                </div>
 
-                <details class="apply-dropdown ao-section-spaced">
-                    <summary class="apply-dropdown-summary">
-                        <span>Template, Prompt &amp; Export Options</span>
-                        <span class="status-msg">{{ letterTemplateStyle }}</span>
-                    </summary>
-                    <div class="apply-dropdown-body">
-                        <div class="apply-form-stack">
-                            <div class="form-field">
-                                <label for="letter-template-select">Cover Letter Template</label>
+                    <div
+                        class="doc-carousel-stage"
+                        @touchstart.passive="onCoverTouchStart"
+                        @touchend.passive="onCoverTouchEnd"
+                    >
+                        <!-- Choice 1: Use Template -->
+                        <div v-show="coverChoice === 'template'" class="apply-analysis-body">
+                            <div class="doc-preview-toolbar">
                                 <select
                                     id="letter-template-select"
                                     v-model="letterTemplateStyle"
-                                    class="form-select"
+                                    class="form-select ao-select-mode"
+                                    aria-label="Cover letter template"
                                     @change="onLetterTemplateChanged"
                                 >
                                     <option v-for="tpl in LETTER_TEMPLATES" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
                                 </select>
-                                <label class="inline-check apply-remember-check">
-                                    <input
-                                        v-model="rememberLetterTemplate"
-                                        type="checkbox"
-                                        @change="onRememberLetterTemplateToggle"
-                                    />
-                                    <span>Remember this template for this profile</span>
-                                </label>
+                                <button type="button" class="primary-btn btn-xs" aria-label="Use This Template" @click="applySelectedCoverTemplate(true)">
+                                    Apply
+                                </button>
                             </div>
-                            <div class="form-field">
-                                <label for="letter-additional-prompt">Additional Prompting Instructions</label>
-                                <input
-                                    id="letter-additional-prompt"
-                                    v-model="letterAdditionalPrompt"
-                                    type="text"
-                                    placeholder="e.g. Keep under 180 words and emphasize leadership"
-                                />
-                            </div>
+                            <DocPreviewFrame
+                                :html="coverPreviewHtml"
+                                :subtitle="coverUsedInfo.detail"
+                                frame-title="Cover Letter Template Preview"
+                            />
                         </div>
-                        <div class="ai-letter-actions">
-                            <button type="button" class="secondary-btn btn-xs" @click="exportCoverLetter('pdf')">Export Letter PDF</button>
-                            <button type="button" class="secondary-btn btn-xs" @click="exportCoverLetter('doc')">Export Letter .doc</button>
-                            <button
-                                v-if="letterSessionId"
-                                type="button"
-                                class="secondary-btn btn-xs"
-                                @click="resetLetterSession"
-                            >
-                                New Letter Session
-                            </button>
-                        </div>
-                    </div>
-                </details>
 
-                <details v-if="canUseClientVision" class="apply-dropdown ao-section-spaced">
-                    <summary class="apply-dropdown-summary">
-                        <span>Client-Side Vision Assistant (Local / BYOK Model Only)</span>
-                        <span class="status-msg">Optional screenshot helper</span>
-                    </summary>
-                    <div class="apply-dropdown-body">
-                        <p class="status-msg" style="margin: 0;">
-                            Images stay strictly between your browser and your chosen client Vision model — never uploaded to AutoOffer backend.
-                        </p>
-                        <div class="file-upload-row">
-                            <input type="file" accept="image/*" aria-label="Analyze job screenshot locally" @change="onClientVisionImage" />
-                            <span class="status-msg">{{ visionStatus }}</span>
+                        <!-- Choice 2: Generate with AI -->
+                        <div v-show="coverChoice === 'ai'" class="apply-analysis-body">
+                            <div class="apply-form-stack">
+                                <div class="form-field">
+                                    <label for="letter-ai-template-select">Tone / Template Style</label>
+                                    <select
+                                        id="letter-ai-template-select"
+                                        v-model="letterTemplateStyle"
+                                        class="form-select"
+                                        @change="onLetterTemplateChanged"
+                                    >
+                                        <option v-for="tpl in LETTER_TEMPLATES" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
+                                    </select>
+                                </div>
+                                <div class="form-field">
+                                    <label for="letter-additional-prompt">Additional Prompting Instructions</label>
+                                    <input
+                                        id="letter-additional-prompt"
+                                        v-model="letterAdditionalPrompt"
+                                        type="text"
+                                        placeholder="e.g. Keep under 180 words and emphasize leadership"
+                                    />
+                                </div>
+                                <div class="ai-letter-actions">
+                                    <button type="button" class="primary-btn" :disabled="generating" aria-label="Generate with AI" @click="generateLetter">
+                                        {{ generating ? 'Generating...' : (letterText.trim() ? 'Regenerate' : 'Generate') }}
+                                    </button>
+                                    <span v-if="letterStatus" class="status-msg">{{ letterStatus }}</span>
+                                </div>
+                            </div>
+
+                            <div v-if="canUseClientVision" class="consent-box apply-analysis-body">
+                                <span class="status-msg">
+                                    <strong>Client-Side Vision Assistant</strong> — screenshots stay strictly local to your configured client Vision model.
+                                </span>
+                                <div class="file-upload-row">
+                                    <input type="file" accept="image/*" aria-label="Analyze job screenshot locally" @change="onClientVisionImage" />
+                                    <span v-if="visionStatus" class="status-msg">{{ visionStatus }}</span>
+                                </div>
+                                <pre v-if="visionOutput" class="ai-history-response">{{ visionOutput }}</pre>
+                            </div>
+
+                            <DocPreviewFrame
+                                v-if="hasCoverLetterPreview"
+                                :html="coverPreviewHtml"
+                                :subtitle="coverUsedInfo.detail"
+                                frame-title="AI Generated Cover Letter Preview"
+                            />
                         </div>
-                        <pre v-if="visionOutput" class="ai-history-response">{{ visionOutput }}</pre>
+
+                        <!-- Choice 3: Type Manually -->
+                        <div v-show="coverChoice === 'manual'" class="ai-letter-panel">
+                            <label for="apply-letter-textarea" class="sr-only">Tailored Cover Letter Draft</label>
+                            <textarea
+                                id="apply-letter-textarea"
+                                v-model="letterText"
+                                rows="10"
+                                placeholder="Write your cover letter here or upload a file..."
+                                @input="isBoilerplateSeeded = false"
+                            ></textarea>
+
+                            <div class="ai-match-header">
+                                <span class="status-msg">{{ letterWordCount }} words · {{ isLetterDirty ? 'Unsaved edits' : 'Saved' }}</span>
+                                <span v-if="letterText.trim() && coverStructure.missingSections.length" class="status-msg">
+                                    Missing cover letter blocks: {{ coverStructure.missingSections.map((s) => s.label).join(', ') }}
+                                </span>
+                                <span v-else class="status-msg">{{ letterStatus }}</span>
+                            </div>
+                        </div>
                     </div>
-                </details>
+
+                    <div class="doc-carousel-footer">
+                        <div class="doc-carousel-meta">
+                            <strong class="doc-carousel-title">{{ currentCoverChoice.label }}</strong>
+                            <span class="status-msg">{{ currentCoverChoice.desc }}</span>
+                        </div>
+                        <div class="doc-carousel-indicators">
+                            <div class="doc-carousel-dots" role="tablist" aria-label="Cover letter creation method">
+                                <button
+                                    v-for="(choice, idx) in COVER_CHOICES"
+                                    :key="choice.id"
+                                    type="button"
+                                    role="tab"
+                                    class="doc-carousel-dot"
+                                    :class="{ active: idx === coverChoiceIndex }"
+                                    :aria-selected="idx === coverChoiceIndex ? 'true' : 'false'"
+                                    :aria-label="choice.label"
+                                    @click="selectCoverChoice(choice.id)"
+                                ></button>
+                            </div>
+                            <span class="doc-carousel-counter">{{ coverChoiceIndex + 1 }} / {{ COVER_CHOICES.length }}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <label class="inline-check apply-remember-check" style="margin-top: 10px;">
+                    <input
+                        v-model="rememberLetterChoice"
+                        type="checkbox"
+                        @change="onRememberLetterChoiceToggle"
+                    />
+                    <span>Remember this cover letter choice &amp; template for "{{ activeProfileObj.profile_name || 'Default' }}"</span>
+                </label>
 
                 <div class="apply-step-footer">
                     <button type="button" class="secondary-btn" @click="goToStep(2)">
                         ← Match &amp; Tailor
                     </button>
                     <button type="button" class="primary-btn" @click="goToStep(4)">
-                        Next: Submit →
+                        Next: Review →
                     </button>
                 </div>
             </div>
 
-            <!-- Step 4: Review & Submit -->
+            <!-- Step 4: Review -->
             <div v-else class="pwa-card">
                 <div class="card-header-bar">
-                    <h2>Review &amp; Submit</h2>
+                    <h2>Review</h2>
                 </div>
 
-                <div class="apply-preview-panel apply-preview-constrained">
-                    <div class="apply-preview-grid">
-                        <div v-for="f in previewFields" :key="f.label" class="apply-preview-item" :class="{ 'full-width': f.full }">
-                            <span class="apply-preview-label">{{ f.label }}</span>
-                            <span class="apply-preview-value">{{ f.value }}</span>
-                        </div>
+                <div class="apply-preview-grid">
+                    <div v-for="f in previewFields" :key="f.label" class="apply-preview-item">
+                        <span class="apply-preview-label">{{ f.label }}</span>
+                        <span class="apply-preview-value">{{ f.value }}</span>
                     </div>
                 </div>
 
                 <div class="apply-submit-docs-grid ao-section-spaced">
-                    <div class="apply-pdf-preview-box">
-                        <div class="apply-pdf-preview-header">
-                            <strong>Resume Document (PDF)</strong>
-                            <button
-                                v-if="activeResume"
-                                type="button"
-                                class="secondary-btn btn-xs"
-                                @click="exportSelectedResumePdf"
-                            >
-                                Print / Save PDF
-                            </button>
+                    <div>
+                        <div class="doc-preview-toolbar">
+                            <strong>Resume</strong>
+                            <div v-if="activeResume" class="ai-letter-actions">
+                                <div v-if="resumeUsedInfo.hasFile" class="view-mode-toggle" role="group" aria-label="Resume submission payload">
+                                    <button type="button" class="view-mode-btn" :class="{ active: reviewResumePayload === 'file' }" @click="reviewResumePayload = 'file'">
+                                        {{ resumeUsedInfo.kind }} File
+                                    </button>
+                                    <button type="button" class="view-mode-btn" :class="{ active: reviewResumePayload === 'text' }" @click="reviewResumePayload = 'text'">
+                                        Plain Text
+                                    </button>
+                                </div>
+                                <div v-else class="view-mode-toggle" role="group" aria-label="Resume preview format">
+                                    <button type="button" class="view-mode-btn" :class="{ active: !reviewResumeTextPreview }" @click="reviewResumeTextPreview = false">
+                                        Doc
+                                    </button>
+                                    <button type="button" class="view-mode-btn" :class="{ active: reviewResumeTextPreview }" @click="reviewResumeTextPreview = true">
+                                        Plain Text
+                                    </button>
+                                </div>
+                                <DocExportMenu @export="exportSelectedResume" />
+                            </div>
                         </div>
                         <template v-if="activeResume">
-                            <iframe
-                                :srcdoc="resumeLayoutInfo.html"
-                                title="Submit Resume PDF Format Preview"
-                                class="apply-pdf-preview-frame"
-                                @load="fitPreviewFrame"
-                            ></iframe>
+                            <DocPreviewFrame
+                                v-if="reviewResumePayload === 'file' || (!resumeUsedInfo.hasFile && !reviewResumeTextPreview)"
+                                :html="resumeLayoutInfo.html"
+                                :title="activeResume.title || 'Resume'"
+                                :subtitle="reviewResumePayload === 'file' ? `Will upload file: ${activeResume.file_name} (${resumeUsedInfo.kind}) — distinct from Plain Text` : 'Formatted preview — Plain Text will be used (no file attached)'"
+                                frame-title="Submit Resume Preview"
+                            />
+                            <div v-else class="ai-letter-panel">
+                                <pre class="ai-history-response">{{ activeResume.plain_text || '(No plain text stored)' }}</pre>
+                                <span class="status-msg">
+                                    {{ resumeUsedInfo.hasFile ? `Will use Plain Text only (${activeResume.file_name} skipped)` : 'Will use Plain Text (no file attached)' }}
+                                </span>
+                            </div>
                         </template>
                         <div v-else class="status-msg">No resume variant selected.</div>
                     </div>
 
-                    <div class="apply-pdf-preview-box">
-                        <div class="apply-pdf-preview-header">
-                            <strong>Cover Letter Document (PDF)</strong>
-                            <button
-                                v-if="hasCoverLetterPreview"
-                                type="button"
-                                class="secondary-btn btn-xs"
-                                @click="exportCoverLetter('pdf')"
-                            >
-                                Print / Save PDF
-                            </button>
+                    <div>
+                        <div class="doc-preview-toolbar">
+                            <strong>Cover Letter</strong>
+                            <div v-if="hasCoverLetterPreview" class="ai-letter-actions">
+                                <div v-if="coverUsedInfo.hasFile" class="view-mode-toggle" role="group" aria-label="Cover letter submission payload">
+                                    <button type="button" class="view-mode-btn" :class="{ active: reviewCoverPayload === 'file' }" @click="reviewCoverPayload = 'file'">
+                                        {{ coverUsedInfo.kind }} File
+                                    </button>
+                                    <button type="button" class="view-mode-btn" :class="{ active: reviewCoverPayload === 'text' }" @click="reviewCoverPayload = 'text'">
+                                        Plain Text
+                                    </button>
+                                </div>
+                                <div v-else class="view-mode-toggle" role="group" aria-label="Cover letter preview format">
+                                    <button type="button" class="view-mode-btn" :class="{ active: !reviewCoverTextPreview }" @click="reviewCoverTextPreview = false">
+                                        Doc
+                                    </button>
+                                    <button type="button" class="view-mode-btn" :class="{ active: reviewCoverTextPreview }" @click="reviewCoverTextPreview = true">
+                                        Plain Text
+                                    </button>
+                                </div>
+                                <DocExportMenu @export="exportCoverLetter" />
+                            </div>
                         </div>
                         <template v-if="hasCoverLetterPreview">
-                            <iframe
-                                v-if="coverPdfBlobUrl"
-                                :src="coverPdfBlobUrl"
-                                title="Submit Cover Letter PDF Preview"
-                                class="apply-pdf-preview-frame"
-                                @load="fitPreviewFrame"
-                            ></iframe>
-                            <iframe
-                                v-else
-                                :srcdoc="coverPreviewHtml"
-                                title="Submit Cover Letter PDF Format Preview"
-                                class="apply-pdf-preview-frame"
-                                @load="fitPreviewFrame"
-                            ></iframe>
+                            <DocPreviewFrame
+                                v-if="reviewCoverPayload === 'file' || (!coverUsedInfo.hasFile && !reviewCoverTextPreview)"
+                                :html="coverPreviewHtml"
+                                :title="`Cover Letter - ${activeVacancy.full_position_name || 'Application'}`"
+                                :subtitle="reviewCoverPayload === 'file' ? `Will use attached file: ${coverLetterFileName} (${coverUsedInfo.kind})` : `Will fill form text: Plain Text (${letterWordCount} words)`"
+                                frame-title="Submit Cover Letter Preview"
+                            />
+                            <div v-else class="ai-letter-panel">
+                                <pre class="ai-history-response">{{ letterText || `[Attached File: ${coverLetterFileName}]` }}</pre>
+                                <span class="status-msg">
+                                    {{ `Will fill form text: Plain Text (${letterWordCount} words)` }}
+                                </span>
+                            </div>
                         </template>
                         <div v-else class="status-msg">No cover letter attached or drafted.</div>
                     </div>
@@ -696,10 +827,10 @@
                         ← Cover Letter
                     </button>
                     <button type="button" class="secondary-btn" :disabled="filling" @click="executeAutofill(null)">
-                        {{ submissionMode === 'manual' ? 'Open Application Page' : 'Fill Application Form' }}
+                        {{ submissionMode === 'manual' ? 'Open' : 'Autofill' }}
                     </button>
-                    <button type="button" class="primary-btn" :disabled="submitting" @click="confirmAndSubmit">
-                        {{ submitting ? 'Submitting...' : 'Confirm and Submit' }}
+                    <button type="button" class="primary-btn" :disabled="submitting" aria-label="Confirm and Submit" @click="confirmAndSubmit">
+                        {{ submitting ? 'Submitting...' : 'Submit' }}
                     </button>
                     <span class="status-msg">{{ applyStatus }}</span>
                 </div>
@@ -711,7 +842,7 @@
 </template>
 
 <script setup>
-import { computed, onUnmounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
     analyzeImageWithClientModel,
@@ -723,21 +854,27 @@ import {
     tailorResumeWithClientAi,
 } from '../../../extension/aiClient.js';
 import { db } from '../../../extension/database/database.js';
+import DocCarousel from '../components/DocCarousel.vue';
+import DocExportMenu from '../components/DocExportMenu.vue';
+import DocPreviewFrame from '../components/DocPreviewFrame.vue';
 import FormMapPanel from '../components/FormMapPanel.vue';
 import { callBackendAiTask, resetBackendAiSession } from '../services/backendAiClient.js';
 import {
     mergeTailoredResumeStructure,
     parseCoverLetterStructure,
     parseResumeStructure,
+    removeBulletFromJobAndSyncSkills,
     serializeResumeStructure,
 } from '../services/documentStructure.js';
 import {
     buildCoverLetterHtml,
+    buildResumeHtml,
     evaluateResumeLayout,
     LETTER_TEMPLATES,
     RESUME_TEMPLATES,
 } from '../services/documentTemplates.js';
 import {
+    exportCoverLetterAsMarkdown,
     exportCoverLetterAsPdf,
     exportCoverLetterAsWord,
     exportResumeAsMarkdown,
@@ -778,19 +915,49 @@ const showCoverUploader = ref(false);
 
 const rememberResume = ref(false);
 const rememberCvStrategy = ref(false);
-const rememberLetterTemplate = ref(false);
+const rememberLetterChoice = ref(false);
 const rememberSubmissionMode = ref(false);
+const reviewResumePayload = ref('text');
+const reviewResumeTextPreview = ref(false);
+const reviewCoverPayload = ref('text');
+const reviewCoverTextPreview = ref(false);
 
-const resumePdfBlobUrl = ref(null);
-const coverPdfBlobUrl = ref(null);
-const coverLetterFileData = ref(null);
+const selectedMissingSkills = ref(new Set());
+const selectedIssueIds = ref(new Set());
+const selectedTailorActions = ref(new Set());
+const tailoredAnalysisResult = ref(null);
+
+const TAILOR_ACTION_OPTIONS = [
+    { id: 'add_same_skill_bullets', label: 'Add Skill Bullets', requiresFlag: true, prompt: 'Add concise bullets emphasizing matching technical skills.' },
+    { id: 'add_summary', label: 'Add / Tailor Summary', requiresFlag: true, prompt: 'Add or refine the About Me / Summary section for this role.' },
+    { id: 'add_skills_section', label: 'Organize Skills Section', requiresFlag: true, prompt: 'Ensure a structured Skills section highlights key technologies.' },
+    { id: 'add_experience', label: 'Enhance Experience', requiresFlag: true, prompt: 'Clarify experience dates, project depth, and measurable outcomes.' },
+    { id: 'add_education', label: 'Add Education Section', requiresFlag: true, prompt: 'Add an Education section with degree, institution, or relevant coursework.' },
+    { id: 'add_links', label: 'Add Links Section', requiresFlag: true, prompt: 'Add a Links or Portfolio section referencing relevant technical profiles or projects.' },
+    { id: 'condense_one_page', label: 'Condense to 1 Page', requiresFlag: true, prompt: 'Keep phrasing tight so the resume fits on 1 page.' },
+    { id: 'translate_language', label: 'Adapt Language', requiresFlag: true, prompt: 'Match the language of the job posting.' },
+    { id: 'conservative', label: 'Minimal Edits', requiresFlag: false, prompt: 'Keep edits conservative and preserve original phrasing.' },
+    { id: 'assertive', label: 'Stronger Verbs', requiresFlag: false, prompt: 'Use stronger action verbs and impact framing.' },
+];
+
 const coverLetterMimeType = ref('');
+const coverChoice = ref('template');
+const isBoilerplateSeeded = ref(false);
+let coverTouchStartX = 0;
+
+const COVER_CHOICES = [
+    { id: 'template', label: 'Use Template', desc: 'Pick a structured template pre-filled for this role' },
+    { id: 'ai', label: 'Generate with AI', desc: 'Tailor a letter using your resume & instructions' },
+    { id: 'manual', label: 'Type Manually', desc: 'Edit a pretyped boilerplate or upload your own file' },
+];
+const coverChoiceIndex = computed(() => Math.max(0, COVER_CHOICES.findIndex((c) => c.id === coverChoice.value)));
+const currentCoverChoice = computed(() => COVER_CHOICES[coverChoiceIndex.value] || COVER_CHOICES[0]);
 
 const APPLY_STEPS = [
     { id: 1, label: 'Resume' },
     { id: 2, label: 'Match & Tailor' },
     { id: 3, label: 'Cover Letter' },
-    { id: 4, label: 'Submit' },
+    { id: 4, label: 'Review' },
 ];
 
 const matchResult = ref(null);
@@ -853,75 +1020,351 @@ const resumeLayoutInfo = computed(() => {
     });
 });
 
+function detectDocFormatTag(doc, textFallback = '') {
+    const fname = String(doc?.file_name || '').trim();
+    const mime = String(doc?.mime_type || '').toLowerCase();
+    if (fname) {
+        const lower = fname.toLowerCase();
+        if (lower.endsWith('.pdf') || mime === 'application/pdf') return { kind: 'PDF', detail: `Will upload PDF: ${fname}`, hasFile: true };
+        if (lower.endsWith('.docx') || mime.includes('wordprocessingml')) return { kind: 'DOCX', detail: `Will upload DOCX: ${fname}`, hasFile: true };
+        if (lower.endsWith('.doc') || mime === 'application/msword') return { kind: 'DOC', detail: `Will upload DOC: ${fname}`, hasFile: true };
+        if (lower.endsWith('.md') || lower.endsWith('.markdown')) return { kind: 'MD', detail: `Will upload MD: ${fname}`, hasFile: true };
+        if (lower.endsWith('.txt') || mime === 'text/plain') return { kind: 'TXT', detail: `Will upload TXT: ${fname}`, hasFile: true };
+        return { kind: 'FILE', detail: `Will upload file: ${fname}`, hasFile: true };
+    }
+    if (String(textFallback || doc?.plain_text || '').trim()) {
+        return { kind: 'Plain Text', detail: 'Plain Text only (no file attached)', hasFile: false };
+    }
+    return { kind: 'None', detail: 'None', hasFile: false };
+}
+
+const resumeUsedInfo = computed(() => detectDocFormatTag(activeResume.value, activeResume.value?.plain_text));
+
+const coverUsedInfo = computed(() => {
+    if (coverLetterFileName.value) {
+        return detectDocFormatTag({ file_name: coverLetterFileName.value, mime_type: coverLetterMimeType.value }, letterText.value);
+    }
+    if (letterText.value.trim()) {
+        return { kind: 'Plain Text', detail: `Plain Text (${letterWordCount.value} words)`, hasFile: false };
+    }
+    return { kind: 'None', detail: 'None', hasFile: false };
+});
+
+function getResumeSlideSubtitle(r) {
+    const info = detectDocFormatTag(r, r?.plain_text);
+    return `${info.detail} · Updated ${formatDate(r?.updated_at)}`;
+}
+
+watch(
+    () => resumeUsedInfo.value.hasFile,
+    (hasFile) => {
+        reviewResumePayload.value = hasFile ? 'file' : 'text';
+    },
+    { immediate: true }
+);
+
+watch(
+    () => coverUsedInfo.value.hasFile,
+    (hasFile) => {
+        reviewCoverPayload.value = hasFile ? 'file' : 'text';
+    },
+    { immediate: true }
+);
+
+const baseIssues = computed(() => {
+    const src = tailoredAnalysisResult.value || analysisResult.value;
+    const raw = Array.isArray(src?.issues) ? [...src.issues] : [];
+    if (combinedMissingSkills.value.length > 0 && !raw.some((it) => it.id === 'missing_skills')) {
+        raw.unshift({
+            id: 'missing_skills',
+            skills: combinedMissingSkills.value.map((s) => s.name),
+            label: `Has Missing Skill: ${combinedMissingSkills.value.map((s) => s.name).join(', ')}`,
+            impactPts: -Math.max(4, Math.min(30, combinedMissingSkills.value.length * 5)),
+            actionType: 'add_same_skill_bullets',
+            actionPrompt: '',
+        });
+    }
+    return raw;
+});
+
+const remainingMissingSkills = computed(() =>
+    combinedMissingSkills.value.filter((s) => !selectedMissingSkills.value.has(s.name))
+);
+
+const remainingMissingSkillsCount = computed(() => remainingMissingSkills.value.length);
+
+const activeIssues = computed(() =>
+    baseIssues.value.map((issue) => {
+        if (issue.id !== 'missing_skills') return issue;
+        const allNames = combinedMissingSkills.value.length
+            ? combinedMissingSkills.value.map((s) => s.name)
+            : (issue.skills || []);
+        const remainingNames = allNames.filter((name) => !selectedMissingSkills.value.has(name));
+        const shownNames = remainingNames.length > 0 ? remainingNames : allNames;
+        const scaledImpact = allNames.length > 0 && remainingNames.length > 0
+            ? Math.min(-1, Math.round((issue.impactPts * remainingNames.length) / allNames.length))
+            : issue.impactPts;
+        return {
+            ...issue,
+            label: `Has Missing Skill: ${shownNames.join(', ')}`,
+            impactPts: scaledImpact,
+        };
+    })
+);
+
+const flaggedActionTypes = computed(() => {
+    const set = new Set();
+    for (const issue of activeIssues.value) {
+        if (issue.actionType) set.add(issue.actionType);
+    }
+    return set;
+});
+
+function isTailorActionEnabled(act) {
+    if (!act?.requiresFlag) return true;
+    return flaggedActionTypes.value.has(act.id);
+}
+
+const allMissingSkillsSelected = computed(
+    () =>
+        combinedMissingSkills.value.length > 0 &&
+        combinedMissingSkills.value.every((s) => selectedMissingSkills.value.has(s.name))
+);
+
+function isIssueSelected(issue) {
+    if (issue.id === 'missing_skills') {
+        return allMissingSkillsSelected.value;
+    }
+    return selectedIssueIds.value.has(issue.id);
+}
+
+function syncAssembledPromptFromSelections() {
+    const parts = [];
+    if (selectedMissingSkills.value.size > 0) {
+        parts.push(`Add bullet points or skills showcasing: ${Array.from(selectedMissingSkills.value).join(', ')}.`);
+    }
+    for (const issue of activeIssues.value) {
+        if (issue.id !== 'missing_skills' && selectedIssueIds.value.has(issue.id) && issue.actionPrompt) {
+            parts.push(issue.actionPrompt);
+        }
+    }
+    for (const opt of TAILOR_ACTION_OPTIONS) {
+        if (isTailorActionEnabled(opt) && selectedTailorActions.value.has(opt.id) && opt.prompt) {
+            parts.push(opt.prompt);
+        }
+    }
+    cvAdditionalPrompt.value = parts.join(' ');
+}
+
+function toggleMissingSkill(skillName) {
+    const next = new Set(selectedMissingSkills.value);
+    if (next.has(skillName)) next.delete(skillName);
+    else next.add(skillName);
+    selectedMissingSkills.value = next;
+
+    const nextActions = new Set(selectedTailorActions.value);
+    if (next.size > 0) nextActions.add('add_same_skill_bullets');
+    else nextActions.delete('add_same_skill_bullets');
+    selectedTailorActions.value = nextActions;
+
+    const nextIssues = new Set(selectedIssueIds.value);
+    if (combinedMissingSkills.value.length > 0 && combinedMissingSkills.value.every((s) => next.has(s.name))) {
+        nextIssues.add('missing_skills');
+    } else {
+        nextIssues.delete('missing_skills');
+    }
+    selectedIssueIds.value = nextIssues;
+    syncAssembledPromptFromSelections();
+}
+
+function toggleAllMissingSkills() {
+    const nextActions = new Set(selectedTailorActions.value);
+    const nextIssues = new Set(selectedIssueIds.value);
+    if (allMissingSkillsSelected.value) {
+        selectedMissingSkills.value = new Set();
+        nextActions.delete('add_same_skill_bullets');
+        nextIssues.delete('missing_skills');
+    } else {
+        selectedMissingSkills.value = new Set(combinedMissingSkills.value.map((s) => s.name));
+        if (selectedMissingSkills.value.size > 0) {
+            nextActions.add('add_same_skill_bullets');
+            nextIssues.add('missing_skills');
+        }
+    }
+    selectedTailorActions.value = nextActions;
+    selectedIssueIds.value = nextIssues;
+    syncAssembledPromptFromSelections();
+}
+
+function toggleIssueSelection(issue) {
+    if (issue.id === 'missing_skills') {
+        toggleAllMissingSkills();
+        return;
+    }
+    const next = new Set(selectedIssueIds.value);
+    const nextActions = new Set(selectedTailorActions.value);
+    if (next.has(issue.id)) {
+        next.delete(issue.id);
+        if (issue.actionType) {
+            const stillUsedByOther = activeIssues.value.some(
+                (other) => other.id !== issue.id && next.has(other.id) && other.actionType === issue.actionType
+            );
+            if (!stillUsedByOther) nextActions.delete(issue.actionType);
+        }
+    } else {
+        next.add(issue.id);
+        if (issue.actionType) {
+            nextActions.add(issue.actionType);
+        }
+    }
+    selectedIssueIds.value = next;
+    selectedTailorActions.value = nextActions;
+    syncAssembledPromptFromSelections();
+}
+
+function toggleTailorAction(actionId) {
+    const opt = TAILOR_ACTION_OPTIONS.find((a) => a.id === actionId);
+    if (!opt || !isTailorActionEnabled(opt)) return;
+    const next = new Set(selectedTailorActions.value);
+    if (next.has(actionId)) next.delete(actionId);
+    else next.add(actionId);
+    selectedTailorActions.value = next;
+    syncAssembledPromptFromSelections();
+    if (rememberCvStrategy.value && activeProfileId.value) {
+        store.saveProfileApplyDefaults(activeProfileId.value, {
+            cvActions: Array.from(selectedTailorActions.value),
+            resumeTemplate: selectedResumeTemplate.value,
+            targetPages: Number(targetPages.value) || 0,
+        });
+    }
+}
+
+function renderResumeItemHtml(r) {
+    return buildResumeHtml({
+        profile: activeProfileObj.value,
+        resume: r,
+        templateId: selectedResumeTemplate.value,
+        targetPages: targetPages.value,
+    });
+}
+
+function buildBoilerplateText(style = letterTemplateStyle.value) {
+    const vac = activeVacancy.value;
+    const p = activeProfileObj.value || {};
+    const r = activeResume.value;
+    const fullName = `${p.first_name || ''} ${p.last_name || ''}`.trim() || p.profile_name || '[Your Name]';
+    const roleTitle = vac?.full_position_name || 'this position';
+    const company = companyLabel.value || '';
+    const companyPart = company ? ` at ${company}` : '';
+    const skillsList = (r?.skills && r.skills.length ? r.skills : (analysisResult.value?.coveredSkills || [])).slice(0, 5);
+    const skillsPart = skillsList.length ? skillsList.join(', ') : 'relevant engineering and problem-solving skills';
+
+    if (style === 'concise_startup') {
+        return [
+            `Hi ${company || 'Hiring'} Team,`,
+            '',
+            `I would love to join as ${roleTitle}. My hands-on experience with ${skillsPart} directly aligns with what your team is building.`,
+            '',
+            'I enjoy shipping reliable features quickly, collaborating across product and engineering, and taking ownership from idea to production.',
+            '',
+            'Best regards,',
+            fullName,
+        ].join('\n');
+    }
+    if (style === 'technical_impact') {
+        return [
+            'Dear Hiring Team,',
+            '',
+            `I am applying for the ${roleTitle} role${companyPart}. My core experience spans ${skillsPart}, closely matching your technical requirements.`,
+            '',
+            'Highlights I bring:',
+            '- Designing and shipping maintainable, well-tested production systems',
+            '- Improving reliability, observability, and delivery speed',
+            '- Partnering across teams to turn ambiguous requirements into clean software',
+            '',
+            'Thank you for reviewing my application.',
+            '',
+            'Best regards,',
+            fullName,
+        ].join('\n');
+    }
+    return [
+        'Dear Hiring Team,',
+        '',
+        `I am writing to express my interest in the ${roleTitle} position${companyPart}. With practical experience in ${skillsPart}, my background aligns closely with your team's goals.`,
+        '',
+        r?.summary
+            ? r.summary.trim()
+            : 'In my recent roles, I have delivered dependable production solutions and collaborated effectively across teams to achieve measurable outcomes.',
+        '',
+        'Thank you for your time and consideration. I welcome the opportunity to discuss how I can contribute.',
+        '',
+        'Sincerely,',
+        fullName,
+    ].join('\n');
+}
+
 const hasCoverLetterPreview = computed(() => Boolean(coverLetterFileName.value || letterText.value.trim()));
 
 const coverPreviewHtml = computed(() => {
-    if (!hasCoverLetterPreview.value) return '';
+    const body = coverChoice.value === 'template'
+        ? (letterText.value.trim() || buildBoilerplateText(letterTemplateStyle.value))
+        : (letterText.value || (coverLetterFileName.value ? `[Attached Cover Letter: ${coverLetterFileName.value}]` : ''));
+    if (!body) return '';
     return buildCoverLetterHtml({
         profile: activeProfileObj.value,
         vacancyTitle: activeVacancy.value?.full_position_name || '',
         companyName: companyLabel.value || '',
-        bodyText: letterText.value || `[Attached Cover Letter: ${coverLetterFileName.value}]`,
+        bodyText: body,
         templateId: letterTemplateStyle.value,
     });
 });
 
-function createPdfObjectUrl(fileData, fileDataB64, mimeType, fileName) {
-    const isPdf = (mimeType && mimeType.toLowerCase() === 'application/pdf') || /\.pdf$/i.test(fileName || '');
-    if (!isPdf || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return null;
-
-    let blob = null;
-    if (typeof Blob !== 'undefined' && fileData instanceof Blob) {
-        blob = fileData;
-    } else if (fileData instanceof ArrayBuffer || ArrayBuffer.isView(fileData)) {
-        blob = new Blob([fileData], { type: 'application/pdf' });
-    } else if (fileDataB64) {
-        blob = base64ToBlob(fileDataB64, 'application/pdf');
+function selectCoverChoice(choiceId) {
+    coverChoice.value = choiceId;
+    if (choiceId === 'manual' && !letterText.value.trim()) {
+        letterText.value = buildBoilerplateText(letterTemplateStyle.value);
+        isBoilerplateSeeded.value = true;
     }
-    return blob ? URL.createObjectURL(blob) : null;
-}
-
-function revokeObjectUrl(url) {
-    if (url && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
-        URL.revokeObjectURL(url);
+    if (rememberLetterChoice.value && activeProfileId.value) {
+        store.saveProfileApplyDefaults(activeProfileId.value, {
+            coverChoice: coverChoice.value,
+            letterTemplateStyle: letterTemplateStyle.value,
+        });
     }
 }
 
-watch(
-    () => [activeResume.value?.id, activeResume.value?.updated_at, activeResume.value?.file_name],
-    () => {
-        revokeObjectUrl(resumePdfBlobUrl.value);
-        const r = activeResume.value;
-        resumePdfBlobUrl.value = r
-            ? createPdfObjectUrl(r.file_data, r.file_data_b64, r.mime_type, r.file_name)
-            : null;
-    },
-    { immediate: true }
-);
+function goToCoverChoiceSlide(idx) {
+    const wrapped = (idx + COVER_CHOICES.length) % COVER_CHOICES.length;
+    selectCoverChoice(COVER_CHOICES[wrapped].id);
+}
 
-watch(
-    () => [coverLetterFileName.value, coverLetterMimeType.value, coverLetterFileData.value, coverLetterPendingFile.value],
-    () => {
-        revokeObjectUrl(coverPdfBlobUrl.value);
-        const pending = coverLetterPendingFile.value;
-        if (pending?.clear_file) {
-            coverPdfBlobUrl.value = null;
-            return;
-        }
-        coverPdfBlobUrl.value = createPdfObjectUrl(
-            coverLetterFileData.value,
-            pending?.file_data_b64 || null,
-            pending?.mime_type || coverLetterMimeType.value,
-            pending?.file_name || coverLetterFileName.value
-        );
-    },
-    { immediate: true }
-);
+function onCoverTouchStart(e) {
+    coverTouchStartX = e.changedTouches?.[0]?.clientX ?? 0;
+}
 
-onUnmounted(() => {
-    revokeObjectUrl(resumePdfBlobUrl.value);
-    revokeObjectUrl(coverPdfBlobUrl.value);
-});
+function onCoverTouchEnd(e) {
+    const endX = e.changedTouches?.[0]?.clientX ?? 0;
+    const dx = endX - coverTouchStartX;
+    if (dx > 50) goToCoverChoiceSlide(coverChoiceIndex.value - 1);
+    else if (dx < -50) goToCoverChoiceSlide(coverChoiceIndex.value + 1);
+}
+
+function applySelectedCoverTemplate(overwrite = true) {
+    if (!overwrite && letterText.value.trim()) return;
+    if (
+        overwrite &&
+        letterText.value.trim() &&
+        isLetterDirty.value &&
+        !isBoilerplateSeeded.value &&
+        !confirm('Replace your current cover letter edits with this template?')
+    ) {
+        return;
+    }
+    letterText.value = buildBoilerplateText(letterTemplateStyle.value);
+    isBoilerplateSeeded.value = true;
+    letterStatus.value = 'Applied cover letter template.';
+}
 
 const progressPercent = computed(() => Math.round((currentStep.value / APPLY_STEPS.length) * 100));
 
@@ -1088,18 +1531,25 @@ function applyProfileRememberedDefaults() {
         }
     }
 
-    if (defs.cvStrategy) {
+    if (Array.isArray(defs.cvActions) && defs.cvActions.length) {
+        selectedTailorActions.value = new Set(defs.cvActions);
+        rememberCvStrategy.value = true;
+    } else if (defs.cvStrategy) {
         cvStrategy.value = defs.cvStrategy;
+        selectedTailorActions.value = new Set([defs.cvStrategy]);
         rememberCvStrategy.value = true;
     } else {
         rememberCvStrategy.value = false;
     }
 
-    if (defs.letterTemplateStyle) {
-        letterTemplateStyle.value = defs.letterTemplateStyle;
-        rememberLetterTemplate.value = true;
+    if (defs.coverChoice || defs.letterTemplateStyle) {
+        if (defs.letterTemplateStyle) letterTemplateStyle.value = defs.letterTemplateStyle;
+        if (defs.coverChoice && COVER_CHOICES.some((c) => c.id === defs.coverChoice)) {
+            coverChoice.value = defs.coverChoice;
+        }
+        rememberLetterChoice.value = true;
     } else {
-        rememberLetterTemplate.value = false;
+        rememberLetterChoice.value = false;
     }
 
     if (defs.resumeTemplate) {
@@ -1154,7 +1604,11 @@ async function onResumeChanged() {
     store.activeResumeId = selectedResumeId.value || null;
     showResumeUploader.value = false;
     if (rememberResume.value && activeProfileId.value && selectedResumeId.value) {
-        store.saveProfileApplyDefaults(activeProfileId.value, { resumeId: selectedResumeId.value });
+        store.saveProfileApplyDefaults(activeProfileId.value, {
+            resumeId: selectedResumeId.value,
+            resumeTemplate: selectedResumeTemplate.value,
+            targetPages: Number(targetPages.value) || 0,
+        });
     }
     await loadStateForVacancyAndResume();
 }
@@ -1162,42 +1616,50 @@ async function onResumeChanged() {
 function onRememberResumeToggle() {
     if (!activeProfileId.value) return;
     if (rememberResume.value && selectedResumeId.value) {
-        store.saveProfileApplyDefaults(activeProfileId.value, { resumeId: selectedResumeId.value });
-        store.notify('Remembered resume choice for this profile.', 'success');
+        store.saveProfileApplyDefaults(activeProfileId.value, {
+            resumeId: selectedResumeId.value,
+            resumeTemplate: selectedResumeTemplate.value,
+            targetPages: Number(targetPages.value) || 0,
+        });
+        store.notify('Remembered resume choice & settings for this profile.', 'success');
     } else {
-        store.clearProfileApplyDefaults(activeProfileId.value, ['resumeId']);
-    }
-}
-
-function onCvStrategyChanged() {
-    if (rememberCvStrategy.value && activeProfileId.value) {
-        store.saveProfileApplyDefaults(activeProfileId.value, { cvStrategy: cvStrategy.value });
+        store.clearProfileApplyDefaults(activeProfileId.value, ['resumeId', 'resumeTemplate', 'targetPages']);
     }
 }
 
 function onRememberCvStrategyToggle() {
     if (!activeProfileId.value) return;
     if (rememberCvStrategy.value) {
-        store.saveProfileApplyDefaults(activeProfileId.value, { cvStrategy: cvStrategy.value });
-        store.notify('Remembered CV tailoring strategy for this profile.', 'success');
+        store.saveProfileApplyDefaults(activeProfileId.value, {
+            cvActions: Array.from(selectedTailorActions.value),
+            resumeTemplate: selectedResumeTemplate.value,
+            targetPages: Number(targetPages.value) || 0,
+        });
+        store.notify('Remembered tailoring actions & template for this profile.', 'success');
     } else {
-        store.clearProfileApplyDefaults(activeProfileId.value, ['cvStrategy']);
+        store.clearProfileApplyDefaults(activeProfileId.value, ['cvActions', 'cvStrategy']);
     }
 }
 
 function onLetterTemplateChanged() {
-    if (rememberLetterTemplate.value && activeProfileId.value) {
-        store.saveProfileApplyDefaults(activeProfileId.value, { letterTemplateStyle: letterTemplateStyle.value });
+    if (rememberLetterChoice.value && activeProfileId.value) {
+        store.saveProfileApplyDefaults(activeProfileId.value, {
+            coverChoice: coverChoice.value,
+            letterTemplateStyle: letterTemplateStyle.value,
+        });
     }
 }
 
-function onRememberLetterTemplateToggle() {
+function onRememberLetterChoiceToggle() {
     if (!activeProfileId.value) return;
-    if (rememberLetterTemplate.value) {
-        store.saveProfileApplyDefaults(activeProfileId.value, { letterTemplateStyle: letterTemplateStyle.value });
-        store.notify('Remembered cover letter template for this profile.', 'success');
+    if (rememberLetterChoice.value) {
+        store.saveProfileApplyDefaults(activeProfileId.value, {
+            coverChoice: coverChoice.value,
+            letterTemplateStyle: letterTemplateStyle.value,
+        });
+        store.notify('Remembered cover letter choice & template for this profile.', 'success');
     } else {
-        store.clearProfileApplyDefaults(activeProfileId.value, ['letterTemplateStyle']);
+        store.clearProfileApplyDefaults(activeProfileId.value, ['coverChoice', 'letterTemplateStyle']);
     }
 }
 
@@ -1219,26 +1681,13 @@ function onRememberSubmissionModeToggle() {
 
 function onTemplateOrPagesChanged() {
     if (!activeProfileId.value) return;
-    store.saveProfileApplyDefaults(activeProfileId.value, {
-        resumeTemplate: selectedResumeTemplate.value,
-        targetPages: Number(targetPages.value) || 0,
-    });
-}
-
-function fitPreviewFrame(event) {
-    const iframe = event?.target;
-    if (!iframe) return;
-    try {
-        const doc = iframe.contentDocument || iframe.contentWindow?.document;
-        const body = doc?.body;
-        const html = doc?.documentElement;
-        if (body && html) {
-            const h = Math.max(body.scrollHeight, html.scrollHeight);
-            if (h > 0) iframe.style.height = `${h + 14}px`;
-        }
-    } catch {
-        // ignore cross-origin frame restrictions
+    if (rememberResume.value || rememberCvStrategy.value) {
+        store.saveProfileApplyDefaults(activeProfileId.value, {
+            resumeTemplate: selectedResumeTemplate.value,
+            targetPages: Number(targetPages.value) || 0,
+        });
     }
+    refreshAnalyzer();
 }
 
 async function loadStateForVacancyAndResume() {
@@ -1250,8 +1699,9 @@ async function loadStateForVacancyAndResume() {
         coverLetterId.value = null;
         coverLetterFileName.value = '';
         coverLetterMimeType.value = '';
-        coverLetterFileData.value = null;
         coverLetterPendingFile.value = null;
+        isBoilerplateSeeded.value = false;
+        coverChoice.value = 'template';
         return;
     }
 
@@ -1280,8 +1730,22 @@ async function loadStateForVacancyAndResume() {
     letterText.value = lastLoadedText.value;
     coverLetterFileName.value = d?.file_name || '';
     coverLetterMimeType.value = d?.mime_type || '';
-    coverLetterFileData.value = d?.file_data || (d?.file_data_b64 ? base64ToBlob(d.file_data_b64, d.mime_type) : null);
     coverLetterPendingFile.value = null;
+    isBoilerplateSeeded.value = false;
+    selectedMissingSkills.value = new Set();
+    selectedIssueIds.value = new Set();
+    tailoredAnalysisResult.value = null;
+    tailoredCvResult.value = null;
+    const savedCoverChoice = store.getProfileApplyDefaults(profId).coverChoice;
+    if (savedCoverChoice && COVER_CHOICES.some((c) => c.id === savedCoverChoice)) {
+        coverChoice.value = savedCoverChoice;
+        if (savedCoverChoice === 'manual' && !letterText.value.trim()) {
+            letterText.value = buildBoilerplateText(letterTemplateStyle.value);
+            isBoilerplateSeeded.value = true;
+        }
+    } else {
+        coverChoice.value = lastLoadedText.value.trim() ? 'manual' : 'template';
+    }
     refreshAnalyzer();
 }
 
@@ -1292,6 +1756,7 @@ function refreshAnalyzer() {
     }
     analysisResult.value = analyzeVacancyAndResume(activeVacancy.value, activeResume.value, {
         profile: activeProfileObj.value,
+        templateId: selectedResumeTemplate.value,
     });
 }
 
@@ -1443,9 +1908,17 @@ async function runMatcher() {
             phone: personalRow?.phone || activeProfileObj.value?.phone || '',
             location: personalRow?.location || activeProfileObj.value?.location || '',
         };
+        const parsedResumeCtx = parseResumeStructure(resume.plain_text || '', {
+            summary: resume.summary,
+            skills: resume.skills || [],
+            profile: personalData,
+        });
+        const structuredResumeText = sanitizeTextForAi(
+            serializeResumeStructure(parsedResumeCtx) || resume.plain_text || `${resume.title || ''}\nSkills: ${(resume.skills || []).join(', ')}`,
+            personalData
+        );
         if (useBackendAi.value) {
             const vacText = sanitizeTextForAi(`${vac.full_position_name || ''}\n\n${vac.description || ''}`, personalData);
-            const resText = sanitizeTextForAi(resume.plain_text || `${resume.title || ''}\nSkills: ${(resume.skills || []).join(', ')}`, personalData);
             const backendRes = await callBackendAiTask(
                 store.settings.server_base_url,
                 '/api/ai/match',
@@ -1453,7 +1926,7 @@ async function runMatcher() {
                     vacancyId: vac.id,
                     positionName: vac.full_position_name || null,
                     vacancyText: vacText,
-                    resumeText: resText,
+                    resumeText: structuredResumeText,
                     additionalPrompt: matchAdditionalPrompt.value.trim(),
                     preferences: { ...store.aiPreferences, responseFormat: 'json' },
                 },
@@ -1489,7 +1962,12 @@ async function runMatcher() {
             });
         } else if (store.isExtensionConnected) {
             res = await runWithConsent(
-                () => callExtension('ai_evaluate_match', { vacancyId: vac.id, resumeId: resume.id, vacancy: vac, resume }, 45000),
+                () => callExtension('ai_evaluate_match', {
+                    vacancyId: vac.id,
+                    resumeId: resume.id,
+                    vacancy: vac,
+                    resume: { ...resume, plain_text: structuredResumeText },
+                }, 45000),
                 getEndpointLabel()
             );
             await saveMatchResult(res).catch((err) => logger.warn('ReviewApplyPage.runMatcher', 'Failed caching match result locally', err));
@@ -1503,7 +1981,7 @@ async function runMatcher() {
                 response_text: JSON.stringify(res),
             });
         } else {
-            res = await evaluateVacancyMatch(vac, resume, {
+            res = await evaluateVacancyMatch(vac, { ...resume, plain_text: structuredResumeText }, {
                 personalData,
                 requestConsentFn: () => store.requestAiConsent(getEndpointLabel()),
             });
@@ -1562,7 +2040,26 @@ async function runCvTailoring() {
         let modelUsed = 'local-cosine';
         let backendMeta = null;
 
+        const effectiveStrategy = Array.from(selectedTailorActions.value).join(',') || cvStrategy.value;
         const docLang = detectTextLanguage(sanitizedBaseResume);
+        const requestedAddedSkills = Array.from(selectedMissingSkills.value);
+        const resumeContext = {
+            skillGroups: origParsed.skillGroups,
+            skills: origParsed.skills,
+            jobs: origParsed.experience.map((e, index) => ({
+                index,
+                role: e.role,
+                dateRange: e.dateRange,
+                stack: e.stack,
+                bullets: e.bullets,
+            })),
+            requestedMissingSkills: requestedAddedSkills,
+        };
+        const syncRuleText = requestedAddedSkills.length
+            ? `Required sync rules: Add each missing skill (${requestedAddedSkills.join(', ')}) in Skills, in the matching job's Stack, and in a bullet point of that job. If removing a bullet point, remove any skill that relied solely on that bullet from the job's Stack and from Skills.`
+            : `Required sync rules: Any skill added in a bullet must also be in that job's Stack and in Skills. If removing a bullet point, remove any skill that relied solely on that bullet from the job's Stack and from Skills.`;
+        const fullAdditionalPrompt = [cvAdditionalPrompt.value.trim(), syncRuleText].filter(Boolean).join('\n');
+
         if (useBackendAi.value) {
             const vacText = sanitizeTextForAi(`${vac.full_position_name || ''}\n\n${vac.description || ''}`, personalData);
             const backendRes = await callBackendAiTask(
@@ -1571,10 +2068,10 @@ async function runCvTailoring() {
                 {
                     sessionId: cvSessionId.value,
                     vacancyId: vac.id,
-                    strategy: cvStrategy.value,
+                    strategy: effectiveStrategy,
                     vacancyText: vacText,
                     originalResumeText: sanitizedBaseResume,
-                    additionalPrompt: cvAdditionalPrompt.value.trim(),
+                    additionalPrompt: `${fullAdditionalPrompt}\nResume Structure Context: ${JSON.stringify(resumeContext)}`,
                     preferences: { ...store.aiPreferences, language: docLang, responseFormat: 'json' },
                 },
                 { stream: true, onStage: (s) => { aiStageLabel.value = s; } }
@@ -1589,15 +2086,16 @@ async function runCvTailoring() {
             backendMeta = backendRes;
         } else {
             rawOutput = await tailorResumeWithClientAi(vac, { ...resume, plain_text: sanitizedBaseResume }, {
-                strategy: cvStrategy.value,
-                additionalPrompt: cvAdditionalPrompt.value.trim(),
+                strategy: effectiveStrategy,
+                additionalPrompt: fullAdditionalPrompt,
+                resumeContext,
                 personalData,
                 requestConsentFn: () => store.requestAiConsent(getEndpointLabel()),
             });
             modelUsed = rawOutput.model || 'local-cosine';
         }
 
-        const merged = mergeTailoredResumeStructure(origParsed, rawOutput, personalData);
+        const merged = mergeTailoredResumeStructure(origParsed, rawOutput, personalData, { requestedAddedSkills });
         const res = {
             tailored_summary: merged.structured.summary || '',
             added_bullets: Array.isArray(rawOutput.added_bullets)
@@ -1645,12 +2143,47 @@ async function runCvTailoring() {
         }
 
         tailoredCvResult.value = res;
-        store.notify('CV tailored — inspect the styled PDF preview and diff below.', 'success');
+        tailoredAnalysisResult.value = analyzeVacancyAndResume(
+            vac,
+            {
+                ...resume,
+                summary: res.tailored_summary || resume.summary,
+                plain_text: res.tailored_plain_text,
+            },
+            { profile: activeProfileObj.value, templateId: selectedResumeTemplate.value }
+        );
+        store.notify('CV tailored — inspect the doc preview and updated score below.', 'success');
     } catch (err) {
         store.notify(formatAiError('CV Tailoring', err), 'error', 6000);
     } finally {
         tailoringCv.value = false;
         aiStageLabel.value = '';
+    }
+}
+
+function removeTailoredBullet(jobIndex, bulletIndex) {
+    const resume = activeResume.value;
+    const vac = activeVacancy.value;
+    if (!tailoredCvResult.value?.structured || !resume || !vac) return;
+    const res = removeBulletFromJobAndSyncSkills(tailoredCvResult.value.structured, jobIndex, bulletIndex);
+    const nextResult = {
+        ...tailoredCvResult.value,
+        structured: res.structured,
+        tailored_plain_text: res.serializedText,
+    };
+    tailoredCvResult.value = nextResult;
+    tailoredAnalysisResult.value = analyzeVacancyAndResume(
+        vac,
+        {
+            ...resume,
+            summary: nextResult.tailored_summary || resume.summary,
+            plain_text: nextResult.tailored_plain_text,
+            skills: res.structured.skills || [],
+        },
+        { profile: activeProfileObj.value, templateId: selectedResumeTemplate.value }
+    );
+    if (res.removedSkills.length) {
+        store.notify(`Removed bullet and pruned reliant skill(s): ${res.removedSkills.join(', ')}.`, 'info');
     }
 }
 
@@ -1660,6 +2193,9 @@ async function resetCvSession() {
     }
     cvSessionId.value = null;
     tailoredCvResult.value = null;
+    tailoredAnalysisResult.value = null;
+    selectedMissingSkills.value = new Set();
+    selectedIssueIds.value = new Set();
     cvAdditionalPrompt.value = '';
 }
 
@@ -1669,6 +2205,15 @@ async function resetLetterSession() {
     }
     letterSessionId.value = null;
     letterAdditionalPrompt.value = '';
+}
+
+async function onCoverHeaderReset() {
+    if (coverChoice.value === 'ai' && letterSessionId.value) {
+        await resetLetterSession();
+        letterStatus.value = 'Started a new AI letter session.';
+        return;
+    }
+    applySelectedCoverTemplate(true);
 }
 
 async function saveTailoredResumeAsVariant() {
@@ -1708,29 +2253,31 @@ function exportTailoredResume(format) {
     else exportResumeAsMarkdown(payload);
 }
 
-function exportSelectedResumePdf() {
+function exportSelectedResume(format) {
     if (!activeResume.value) return;
-    exportResumeAsPdf(
-        {
-            profile: activeProfileObj.value || {},
-            resume: activeResume.value,
-            templateId: selectedResumeTemplate.value,
-            targetPages: targetPages.value,
-        },
-        printFrame.value
-    );
+    const payload = {
+        profile: activeProfileObj.value || {},
+        resume: activeResume.value,
+        templateId: selectedResumeTemplate.value,
+        targetPages: targetPages.value,
+    };
+    if (format === 'pdf') exportResumeAsPdf(payload, printFrame.value);
+    else if (format === 'doc') exportResumeAsWord(payload);
+    else exportResumeAsMarkdown(payload);
 }
 
 function exportCoverLetter(format) {
+    const body = letterText.value.trim() || buildBoilerplateText(letterTemplateStyle.value);
     const payload = {
         profile: activeProfileObj.value || {},
         vacancyTitle: activeVacancy.value?.full_position_name || '',
         companyName: companyLabel.value || '',
-        bodyText: letterText.value,
+        bodyText: body,
         templateId: letterTemplateStyle.value,
     };
     if (format === 'pdf') exportCoverLetterAsPdf(payload, printFrame.value);
-    else exportCoverLetterAsWord(payload);
+    else if (format === 'doc') exportCoverLetterAsWord(payload);
+    else exportCoverLetterAsMarkdown(payload);
 }
 
 async function onClientVisionImage(event) {
@@ -1773,8 +2320,14 @@ async function onCoverFilePicked(event) {
             return { text: '', method: 'none' };
         });
         if (extracted.text) {
-            if (!isLetterDirty.value || !letterText.value.trim() || confirm('Replace current cover letter text with uploaded file contents?')) {
+            if (
+                !isLetterDirty.value ||
+                isBoilerplateSeeded.value ||
+                !letterText.value.trim() ||
+                confirm('Replace current cover letter text with uploaded file contents?')
+            ) {
                 letterText.value = extracted.text;
+                isBoilerplateSeeded.value = false;
             }
         }
         coverLetterPendingFile.value = {
@@ -1785,7 +2338,7 @@ async function onCoverFilePicked(event) {
         };
         coverLetterFileName.value = file.name;
         coverLetterMimeType.value = file.type || 'application/octet-stream';
-        coverLetterFileData.value = base64ToBlob(b64, coverLetterMimeType.value);
+        coverChoice.value = 'manual';
         showCoverUploader.value = false;
         await saveLetterDraft(false, true);
         refreshAnalyzer();
@@ -1802,7 +2355,6 @@ async function clearCoverFile() {
     coverLetterPendingFile.value = { clear_file: true };
     coverLetterFileName.value = '';
     coverLetterMimeType.value = '';
-    coverLetterFileData.value = null;
     await saveLetterDraft(false, true);
     letterStatus.value = 'Attached cover letter file removed.';
 }
@@ -2044,8 +2596,8 @@ async function saveLetterDraft(requireNonEmpty = false, forceSave = false, markD
         if (!typed && saved.plain_text) letterText.value = saved.plain_text;
         coverLetterFileName.value = saved.file_name || '';
         coverLetterMimeType.value = saved.mime_type || '';
-        coverLetterFileData.value = saved.file_data || (saved.file_data_b64 ? base64ToBlob(saved.file_data_b64, saved.mime_type) : null);
         coverLetterPendingFile.value = null;
+        isBoilerplateSeeded.value = false;
         if (markDraft) {
             await ensureDraftApplication({ cover_letter_id: saved.id });
         }
@@ -2084,6 +2636,7 @@ async function executeAutofill(reuseTabId = null) {
                 resumeId: selectedResumeId.value || null,
                 coverLetterId: coverLetterId.value,
                 coverLetter: letterText.value.trim(),
+                skipResumeFile: reviewResumePayload.value === 'text',
                 matchScore: matchResult.value?.score ?? null,
                 submissionMode: submissionMode.value,
                 tabId: reuseTabId,

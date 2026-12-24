@@ -1,5 +1,6 @@
 import {
     buildCoverLetterHtml,
+    buildCoverLetterMarkdown,
     buildResumeHtml,
     buildResumeMarkdown,
     downloadTextArtifact,
@@ -44,6 +45,10 @@ export function exportCoverLetterAsWord(payload) {
     a.download = 'cover-letter.doc';
     a.click();
     URL.revokeObjectURL(a.href);
+}
+
+export function exportCoverLetterAsMarkdown(payload) {
+    downloadTextArtifact('cover-letter.md', buildCoverLetterMarkdown(payload || {}));
 }
 
 export function exportCoverLetterAsPdf(payload, iframeEl) {

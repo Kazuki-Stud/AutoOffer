@@ -2,19 +2,21 @@
     <div class="pwa-view">
         <div class="pwa-card">
             <div class="card-header-bar">
-                <div>
-                    <h2>AI Call History &amp; Audit Log</h2>
-                    <span class="status-msg">Track every AI call: model used, task, prompt instructions, diff &amp; response</span>
-                </div>
-                <div class="header-actions">
-                    <span class="tag-status">{{ filteredHistory.length }} call{{ filteredHistory.length === 1 ? '' : 's' }}</span>
+                <h2>AI Call History &amp; Audit Log</h2>
+                <div v-if="store.aiHistory.length" class="header-actions">
                     <button
-                        v-if="store.aiHistory.length"
                         type="button"
-                        class="clear-button btn-xs"
+                        class="vacancy-icon-btn vacancy-icon-btn--danger"
+                        aria-label="Clear local AI log"
+                        title="Clear Local Log"
                         @click="clearAllHistory"
                     >
-                        Clear Local Log
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="3 6 5 6 21 6" />
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                            <line x1="10" y1="11" x2="10" y2="17" />
+                            <line x1="14" y1="11" x2="14" y2="17" />
+                        </svg>
                     </button>
                 </div>
             </div>
@@ -45,11 +47,18 @@
                 <button
                     v-if="canFetchBackend"
                     type="button"
-                    class="secondary-btn"
+                    class="vacancy-icon-btn"
+                    :class="{ 'is-spinning': loadingBackend }"
                     :disabled="loadingBackend"
+                    aria-label="Refresh Server Log"
+                    title="Refresh Server Log"
                     @click="syncBackendHistory"
                 >
-                    {{ loadingBackend ? 'Loading...' : 'Refresh Server Log' }}
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="23 4 23 10 17 10" />
+                        <polyline points="1 20 1 14 7 14" />
+                        <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                    </svg>
                 </button>
             </div>
 

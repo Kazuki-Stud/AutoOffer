@@ -11,8 +11,18 @@
                     <button type="button" class="secondary-btn btn-xs" @click="showChangePw = !showChangePw">
                         Change Password
                     </button>
-                    <button type="button" class="secondary-btn btn-xs" @click="refreshAllAdminData">
-                        Refresh All
+                    <button
+                        type="button"
+                        class="vacancy-icon-btn"
+                        aria-label="Refresh All"
+                        title="Refresh All"
+                        @click="refreshAllAdminData"
+                    >
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="23 4 23 10 17 10" />
+                            <polyline points="1 20 1 14 7 14" />
+                            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                        </svg>
                     </button>
                     <button type="button" class="clear-button btn-xs" @click="logout">Sign Out</button>
                 </div>
@@ -109,8 +119,8 @@
                         </div>
                     </div>
                     <div class="ai-letter-actions">
-                        <button type="submit" class="primary-btn btn-xs" :disabled="creatingPlatform">
-                            {{ creatingPlatform ? 'Registering...' : 'Register Platform' }}
+                        <button type="submit" class="primary-btn btn-xs" :disabled="creatingPlatform" aria-label="Register Platform">
+                            {{ creatingPlatform ? 'Registering...' : 'Register' }}
                         </button>
                     </div>
                 </form>
@@ -230,8 +240,8 @@
                                 </div>
                             </div>
                             <div v-if="req.status === 'open'" class="job-row-actions">
-                                <button type="button" class="primary-btn btn-xs" @click="processRemoval(req.id, 'done')">
-                                    Approve &amp; Delete Vacancy
+                                <button type="button" class="primary-btn btn-xs" aria-label="Approve and delete vacancy" @click="processRemoval(req.id, 'done')">
+                                    Approve
                                 </button>
                                 <button type="button" class="clear-button btn-xs" @click="processRemoval(req.id, 'rejected')">
                                     Reject
@@ -263,11 +273,23 @@
                     </div>
                 </div>
                 <div class="profile-actions-bar">
-                    <button type="button" class="primary-btn btn-xs" @click="verifyEntity">Mark Verified</button>
-                    <button type="button" class="secondary-btn btn-xs" @click="reindexKb">Re-index Markdown RAG KB</button>
-                    <button type="button" class="secondary-btn btn-xs" @click="loadGlobalAiAnalytics">Refresh Global AI Analytics</button>
-                    <button type="button" class="secondary-btn btn-xs" @click="triggerEtl">Run ClickHouse ETL</button>
-                    <button type="button" class="secondary-btn btn-xs" @click="rebuildMart">Rebuild Skill Mart</button>
+                    <button type="button" class="primary-btn btn-xs" aria-label="Mark Verified" @click="verifyEntity">Verify</button>
+                    <button type="button" class="secondary-btn btn-xs" aria-label="Re-index Markdown RAG KB" @click="reindexKb">Re-index KB</button>
+                    <button
+                        type="button"
+                        class="vacancy-icon-btn"
+                        aria-label="Refresh Global AI Analytics"
+                        title="Refresh Global AI Analytics"
+                        @click="loadGlobalAiAnalytics"
+                    >
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="23 4 23 10 17 10" />
+                            <polyline points="1 20 1 14 7 14" />
+                            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                        </svg>
+                    </button>
+                    <button type="button" class="secondary-btn btn-xs" aria-label="Run ClickHouse ETL" @click="triggerEtl">Run ETL</button>
+                    <button type="button" class="secondary-btn btn-xs" aria-label="Rebuild Skill Mart" @click="rebuildMart">Rebuild Mart</button>
                 </div>
 
                 <div v-if="kbSummary" class="consent-box ao-section-spaced">

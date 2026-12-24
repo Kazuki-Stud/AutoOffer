@@ -232,7 +232,7 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         expect(store.jobs[0].title).toBe('Reactive Proxy Job');
 });
 
-    it('vacancyAnalyzer computes covered/missing skills, cues, and readiness checks', () => {
+    it('vacancyAnalyzer computes covered/missing skills, 0-point summary/links flags, and parentheseless issue labels', () => {
         const vacancy = {
             id: '00000000-0000-4000-8000-000000000601',
             full_position_name: 'Senior Backend Engineer (Remote)',
@@ -254,6 +254,14 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         expect(result.seniorityCues).toContain('Senior');
         expect(result.workFormatCues).toContain('Remote');
         expect(result.readiness.every((r) => r.ok)).toBe(true);
+
+        const summaryIssue = result.issues.find((i) => i.id === 'missing_summary');
+        const linksIssue = result.issues.find((i) => i.id === 'missing_links');
+        const eduIssue = result.issues.find((i) => i.id === 'missing_education');
+        expect(summaryIssue?.impactPts).toBe(0);
+        expect(linksIssue?.impactPts).toBe(0);
+        expect(eduIssue).toBeTruthy();
+        expect(result.issues.every((i) => !/[()]/.test(i.label))).toBe(true);
     });
 
     it('ReviewApplyPage supports uploading resume & cover letter, running analyzer & matcher, and submitting', async () => {
@@ -324,7 +332,22 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         expect(wrapper.text()).toContain('Local Match');
         expect(wrapper.text()).toContain('Matched Skills');
 
-        const matcherBtn = wrapper.findAll('button').find((b) => b.text().includes('Run AI Match'));
+        // Unflagged tailoring options (e.g. Condense to 1 Page) are disabled/unclickable
+        const condenseChip = wrapper.findAll('.chips-grid .platform-chip').find((b) => b.text().includes('Condense to 1 Page'));
+        expect(condenseChip.element.disabled).toBe(true);
+
+        // Clicking an individual missing skill updates the Has Missing Skill list, and clicking Has Missing Skill turns it green
+        const missingIssueRow = () => wrapper.findAll('.issue-interactive-row').find((b) => b.text().includes('Has Missing Skill'));
+        expect(missingIssueRow().text()).toContain('Docker');
+        const dockerChip = wrapper.findAll('.skill-chip--interactive').find((b) => b.text().includes('Docker'));
+        await dockerChip.trigger('click');
+        expect(dockerChip.classes()).toContain('is-selected');
+        expect(missingIssueRow().text()).not.toContain('Docker');
+
+        await missingIssueRow().trigger('click');
+        expect(missingIssueRow().classes()).toContain('is-selected');
+
+        const matcherBtn = wrapper.find('button[aria-label="Run AI Match"]');
         await matcherBtn.trigger('click');
         await vi.waitFor(() => {
             expect(wrapper.text()).toContain('AI Match');
@@ -350,7 +373,7 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
 
         await wrapper.find('button[data-step="4"]').trigger('click');
 
-        const submitBtn = wrapper.findAll('button').find((b) => b.text().includes('Confirm and Submit'));
+        const submitBtn = wrapper.find('button[aria-label="Confirm and Submit"]');
         await submitBtn.trigger('click');
         await vi.waitFor(async () => {
             const apps = await db.applications.toArray();
@@ -381,7 +404,7 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
             },
         });
 
-        const addBtn = wrapper.findAll('button').find((b) => b.text().includes('Add Vacancy'));
+        const addBtn = wrapper.find('button[aria-label="Add Vacancy"]');
         await addBtn.trigger('click');
         expect(wrapper.find('#vac-form-title').exists()).toBe(true);
 
@@ -608,9 +631,9 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
 
         // Invert back to Irrelevant Sales Role and bulk delete + blacklist
         await invertBtn.trigger('click');
-        const delSelBtn = wrapper.find('.bulk-action-bar').findAll('button').find((b) => b.text() === 'Delete Selected');
+        const delSelBtn = wrapper.find('.bulk-action-bar button[aria-label="Delete Selected"]');
         await delSelBtn.trigger('click');
-        const confirmDelBtn = wrapper.findAll('.ao-modal-footer button').find((b) => b.text() === 'Delete Selected');
+        const confirmDelBtn = wrapper.find('.ao-modal-footer button[aria-label="Delete Selected"]');
         await confirmDelBtn.trigger('click');
 
         await vi.waitFor(() => {
@@ -718,7 +741,7 @@ it('appStore.saveJob unwraps Vue reactive proxies before storing in IndexedDB', 
         const origConfirm = window.confirm;
         window.confirm = () => true;
         try {
-            await wrapper.find('tbody tr button.clear-button').trigger('click');
+            await wrapper.find('tbody tr button[aria-label^="Delete application"]').trigger('click');
             await vi.waitFor(() => {
                 expect(wrapper.findAll('tbody tr')).toHaveLength(0);
             });

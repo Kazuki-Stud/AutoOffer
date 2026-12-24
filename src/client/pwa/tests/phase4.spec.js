@@ -4,6 +4,7 @@ import {
     mergeTailoredResumeStructure,
     parseCoverLetterStructure,
     parseResumeStructure,
+    removeBulletFromJobAndSyncSkills,
 } from '../src/services/documentStructure.js';
 import {
     buildCoverLetterHtml,
@@ -104,10 +105,21 @@ describe('Phase 4: Local Document Extraction, Multi-Templates & Client Vision Ga
         const merged = mergeTailoredResumeStructure(parsed, {
             tailored_summary: 'Backend Developer with 3+ years of experience.',
             added_bullets: ['Optimized PostgreSQL indexing for batch jobs.'],
-        });
+        }, null, { requestedAddedSkills: ['Docker'] });
         expect(merged.structured.summary).toContain('Backend Developer');
         expect(merged.structured.experience[0].bullets).toContain('Optimized PostgreSQL indexing for batch jobs.');
-        expect(merged.addedHighlightLines.size).toBe(2);
+        expect(merged.structured.experience[0].stack).toContain('PostgreSQL');
+        expect(merged.structured.experience[0].stack).toContain('Docker');
+        expect(merged.structured.skills).toContain('PostgreSQL');
+        expect(merged.structured.skills).toContain('Docker');
+        expect(merged.addedHighlightLines.size).toBeGreaterThanOrEqual(2);
+
+        // Removing the Docker bullet removes Docker from job stack and skills
+        const dockerBulletIdx = merged.structured.experience[0].bullets.findIndex((b) => b.includes('Docker'));
+        const afterRemove = removeBulletFromJobAndSyncSkills(merged.structured, 0, dockerBulletIdx);
+        expect(afterRemove.structured.experience[0].stack).not.toContain('Docker');
+        expect(afterRemove.structured.skills).not.toContain('Docker');
+        expect(afterRemove.removedSkills).toContain('docker');
 
         const html = buildResumeHtml({
             profile: { first_name: 'Test', last_name: 'User', email: 'u@example.com' },
@@ -155,5 +167,65 @@ describe('Phase 4: Local Document Extraction, Multi-Templates & Client Vision Ga
         expect(onePageLayout.summaryDropped).toBe(true);
         expect(onePageLayout.html).not.toContain('Variant Label');
         expect(onePageLayout.html).not.toContain('Опытный разработчик распределенных систем');
+
+        const unstructuredCv = [
+            'Backend Engineer',
+            'Built high-throughput APIs in Java and PostgreSQL.',
+            '• Reduced P99 latency by 45% across billing services.',
+            '• Operated Docker and Kubernetes clusters.',
+        ].join('\n');
+        const unstructParsed = parseResumeStructure(unstructuredCv);
+        expect(unstructParsed.unstructured).toHaveLength(3);
+        expect(unstructParsed.missingSections.map((m) => m.key)).toContain('links');
+        const unstructHtml = buildResumeHtml({
+            profile: { first_name: 'Test', last_name: 'User', email: 'u@example.com' },
+            resume: { title: 'Unstructured', plain_text: unstructuredCv, skills: ['Java'] },
+        });
+        expect(unstructHtml).toContain('Experience &amp; Details');
+        expect(unstructHtml).toContain('Built high-throughput APIs in Java and PostgreSQL.');
+        expect(unstructHtml).toContain('exp-bullets');
+
+        // Full Markdown resume structure parsing & rendering
+        const mdCv = [
+            '# Ada Lovelace',
+            '**Backend Software Engineer**',
+            'ada@example.com | +370 600 00000',
+            '',
+            '## Skills',
+            '* **Languages:** Java, TypeScript, Python',
+            '* **Frameworks:** Spring Boot, Vue, Docker',
+            '* **Communication:** English (C1), Lithuanian (Native)',
+            '',
+            '## Experience',
+            '',
+            '### Backend Developer, Acme Platform',
+            'March 2024 – Present',
+            'Designed distributed billing APIs.',
+            '',
+            '* Built REST microservices with Spring Boot.',
+            '* Automated CI/CD with Docker.',
+            '',
+            '**Stack:** Java, Spring Boot, Docker',
+            '',
+            '## Education',
+            '**State University** - BSc Computer Science, 2024',
+        ].join('\n');
+        const mdParsed = parseResumeStructure(mdCv);
+        expect(mdParsed.jobTitle).toBe('Backend Software Engineer');
+        expect(mdParsed.skillGroups).toHaveLength(3);
+        expect(mdParsed.experience).toHaveLength(1);
+        expect(mdParsed.experience[0].role).toBe('Backend Developer, Acme Platform');
+        expect(mdParsed.experience[0].dateRange).toBe('March 2024 – Present');
+        expect(mdParsed.experience[0].bullets).toHaveLength(2);
+        expect(mdParsed.experience[0].stack).toBe('Java, Spring Boot, Docker');
+        expect(mdParsed.education).toEqual(['State University - BSc Computer Science, 2024']);
+
+        const mdExport = buildResumeMarkdown({
+            profile: { first_name: 'Ada', last_name: 'Lovelace', email: 'ada@example.com', phone: '+370 600 00000' },
+            resume: { title: 'Variant', plain_text: mdCv },
+        });
+        expect(mdExport).toContain('### Backend Developer, Acme Platform');
+        expect(mdExport).toContain('**Stack:** Java, Spring Boot, Docker');
+        expect(mdExport).toContain('* **Languages:** Java, TypeScript, Python');
     });
 });

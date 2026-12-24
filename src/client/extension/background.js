@@ -2113,7 +2113,7 @@ async function prepareApplicationAutofill(req) {
     }
 
     let resumeFile = null;
-    if (req.resumeId) {
+    if (req.resumeId && !req.skipResumeFile) {
         const resumeRow = await db.resumes.get(req.resumeId);
         if (resumeRow?.file_data) {
             const fileDataB64 = await blobToBase64(resumeRow.file_data);

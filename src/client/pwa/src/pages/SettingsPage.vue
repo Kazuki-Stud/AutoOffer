@@ -23,9 +23,6 @@
         <div class="pwa-card">
             <div class="card-header-bar">
                 <h2>Display &amp; Accessibility Preferences</h2>
-                <span class="tag-status">
-                    {{ deviceState.deviceType }} · {{ deviceState.orientation }} · {{ deviceState.aspectRatio }} · {{ deviceState.pixelRatio }}x
-                </span>
             </div>
             <div class="sync-form-grid">
                 <div class="form-field">
@@ -56,9 +53,6 @@
         <div class="pwa-card">
             <div class="card-header-bar">
                 <h2>AI Assistant Configuration</h2>
-                <span class="tag-status">
-                    {{ store.aiConsent.consented ? `GDPR Opt-In: Consented · ${formatDate(store.aiConsent.givenAt)}` : 'GDPR Opt-In: Pending' }}
-                </span>
             </div>
             <p class="status-msg ao-hint-text">
                 API keys are encrypted at rest with a non-extractable device key, excluded from JSON backups, and never sent to the AutoOffer backend.
@@ -101,8 +95,8 @@
                 </div>
             </div>
             <div class="sync-actions-bar">
-                <button type="button" class="primary-btn" :disabled="savingAi" @click="saveAiConfig">
-                    {{ savingAi ? 'Saving...' : 'Save AI Configuration' }}
+                <button type="button" class="primary-btn" :disabled="savingAi" aria-label="Save AI Configuration" @click="saveAiConfig">
+                    {{ savingAi ? 'Saving...' : 'Save' }}
                 </button>
                 <span class="status-msg">{{ aiStatus }}</span>
             </div>
@@ -115,7 +109,20 @@
                     </div>
                     <div class="job-row-actions">
                         <button v-if="!cfg.is_active" type="button" class="secondary-btn btn-xs" @click="store.activateAiConfig(cfg.id)">Activate</button>
-                        <button type="button" class="clear-button btn-xs" @click="store.removeAiConfig(cfg.id)">Delete</button>
+                        <button
+                            type="button"
+                            class="vacancy-icon-btn vacancy-icon-btn--danger"
+                            aria-label="Delete AI configuration"
+                            title="Delete"
+                            @click="store.removeAiConfig(cfg.id)"
+                        >
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="3 6 5 6 21 6" />
+                                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                                <line x1="10" y1="11" x2="10" y2="17" />
+                                <line x1="14" y1="11" x2="14" y2="17" />
+                            </svg>
+                        </button>
                     </div>
                 </div>
             </div>
@@ -210,7 +217,6 @@
                             Local Dev
                         </button>
                     </div>
-                    <span class="status-msg">{{ store.settings.server_base_url }}</span>
                 </div>
 
                 <div class="form-field">
@@ -223,11 +229,11 @@
             </div>
 
             <div class="sync-actions-bar">
-                <button type="button" class="primary-btn" :disabled="syncingServer" @click="syncFromServer">
-                    {{ syncingServer ? 'Syncing...' : 'Sync Vacancies from Server' }}
+                <button type="button" class="primary-btn" :disabled="syncingServer" aria-label="Sync Vacancies from Server" @click="syncFromServer">
+                    {{ syncingServer ? 'Syncing...' : 'Sync' }}
                 </button>
-                <button type="button" class="clear-button" @click="clearDraftsFromSettings">Clear Draft Applications</button>
-                <button type="button" class="clear-button" @click="clearStored">Clear Stored Vacancies</button>
+                <button type="button" class="clear-button" @click="clearDraftsFromSettings">Clear Drafts</button>
+                <button type="button" class="clear-button" @click="clearStored">Clear Vacancies</button>
             </div>
         </div>
 
@@ -267,7 +273,6 @@
         <div class="pwa-card">
             <div class="card-header-bar">
                 <h2>Extension Sync &amp; Local Backups</h2>
-                <span class="tag-status">{{ store.sourceTagLabel }}</span>
             </div>
             <div class="sync-form-grid">
                 <div class="form-field">
@@ -295,12 +300,12 @@
                 </div>
             </div>
             <div class="sync-actions-bar">
-                <button type="button" class="secondary-btn" :disabled="syncing || !store.extensionId" @click="syncData">
-                    {{ syncing ? 'Syncing...' : 'Sync from Extension' }}
+                <button type="button" class="secondary-btn" :disabled="syncing || !store.extensionId" aria-label="Sync from Extension" @click="syncData">
+                    {{ syncing ? 'Syncing...' : 'Sync' }}
                 </button>
-                <button type="button" class="secondary-btn" @click="exportLocalBackup">Export Local Backup</button>
-                <button type="button" class="secondary-btn" @click="backupFileInput?.click()">
-                    Import Backup
+                <button type="button" class="secondary-btn" aria-label="Export Local Backup" @click="exportLocalBackup">Export</button>
+                <button type="button" class="secondary-btn" aria-label="Import Backup" @click="backupFileInput?.click()">
+                    Import
                 </button>
                 <input
                 ref="backupFileInput"
@@ -317,7 +322,6 @@
         <div class="pwa-card">
             <div class="card-header-bar">
                 <h2>AutoApply Timing &amp; Greediness</h2>
-                <span class="tag-status">{{ store.settings.autoapply_speed_preset }}</span>
             </div>
             <p class="status-msg ao-hint-text">
                 Form readiness and submission confirmation are event-driven (DOM MutationObserver &amp; browser navigation events). These timings control field pacing and safety timeouts.
@@ -398,7 +402,6 @@
         <div class="pwa-card">
             <div class="card-header-bar">
                 <h2>Vacancy URL Blacklist (Exact Match)</h2>
-                <span class="tag-status">{{ store.blacklist.length }} blocked</span>
             </div>
             <p class="status-msg ao-hint-text">
                 Automated scraping skips any vacancy whose URL matches an entry here character-for-character. Manually adding a URL removes it from this blacklist.
@@ -410,7 +413,7 @@
                 <div class="blacklist-add-row">
                     <input v-model="newBlacklistUrl" type="url" aria-label="URL to blacklist" placeholder="https://example.com/jobs/123" />
                     <button type="button" class="secondary-btn" @click="addManualBlacklist">Block URL</button>
-                    <button v-if="store.blacklist.length" type="button" class="clear-button" @click="clearBlacklist">Clear Blacklist</button>
+                    <button v-if="store.blacklist.length" type="button" class="clear-button" aria-label="Clear Blacklist" @click="clearBlacklist">Clear</button>
                 </div>
             </div>
             <div v-if="!filteredBlacklist.length" class="status-msg ao-section-spaced">
@@ -438,14 +441,12 @@
 import { computed, reactive, ref } from 'vue';
 import { LOCAL_SERVER_URL, PROD_SERVER_URL, SPEED_PRESET_TIMINGS } from '../../../extension/database/repository.js';
 import HotwordsChart from '../components/HotwordsChart.vue';
-import { useDeviceInfo } from '../composables/useDeviceInfo.js';
 import { AI_MODEL_PRESETS } from '../models/constants.js';
 import { exportLocalBackup, importLocalBackup } from '../services/bridge.js';
 import { useAppStore } from '../stores/appStore.js';
 import { formatDate, isSafeHttpUrl } from '../utils/helpers.js';
 
 const store = useAppStore();
-const { deviceState } = useDeviceInfo();
 const backupFileInput = ref(null);
 const aiStatus = ref('');
 const savingAi = ref(false);
