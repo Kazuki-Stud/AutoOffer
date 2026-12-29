@@ -14,6 +14,7 @@ import {
     LETTER_TEMPLATES,
     RESUME_TEMPLATES,
 } from '../src/services/documentTemplates.js';
+import { buildTailoredResumeFile } from '../src/services/resumeExport.js';
 import { sanitizeTextForAi, supportsClientVisionModel } from '../../extension/aiClient.js';
 
 describe('Phase 4: Local Document Extraction, Multi-Templates & Client Vision Gating', () => {
@@ -165,6 +166,7 @@ describe('Phase 4: Local Document Extraction, Multi-Templates & Client Vision Ga
             targetPages: 1,
         });
         expect(onePageLayout.summaryDropped).toBe(true);
+        expect(onePageLayout.estimatedPages).toBe(1);
         expect(onePageLayout.html).not.toContain('Variant Label');
         expect(onePageLayout.html).not.toContain('Опытный разработчик распределенных систем');
 
@@ -227,5 +229,36 @@ describe('Phase 4: Local Document Extraction, Multi-Templates & Client Vision Ga
         expect(mdExport).toContain('### Backend Developer, Acme Platform');
         expect(mdExport).toContain('**Stack:** Java, Spring Boot, Docker');
         expect(mdExport).toContain('* **Languages:** Java, TypeScript, Python');
+
+        // Reactive/Proxy wrappers must not throw DataCloneError in layout or bullet sync
+        const proxiedStructured = new Proxy(mdParsed, {});
+        const proxyHtml = buildResumeHtml({
+            profile: { first_name: 'Ada', last_name: 'Lovelace' },
+            resume: { title: 'Variant', plain_text: '' },
+            structuredOverride: proxiedStructured,
+        });
+        expect(proxyHtml).toContain('Backend Developer, Acme Platform');
+        const proxyRemoved = removeBulletFromJobAndSyncSkills(proxiedStructured, 0, 1);
+        expect(proxyRemoved.structured.experience[0].stack).not.toContain('Docker');
+
+        const pdfArtifact = await buildTailoredResumeFile({
+            profile: { first_name: 'Ada', last_name: 'Lovelace', email: 'ada@example.com' },
+            resume: { title: 'Resume 2', plain_text: mdCv },
+            structuredOverride: mdParsed,
+        });
+        expect(pdfArtifact.mime_type).toBe('application/pdf');
+        expect(pdfArtifact.file_name).toBe('Resume2.pdf');
+        const pdfText = await pdfArtifact.blob.text();
+        expect(pdfText.startsWith('%PDF-1.4')).toBe(true);
+        expect(pdfText).toContain('Ada Lovelace');
+        expect(pdfText).toContain('Backend Developer, Acme Platform');
+
+        const unicodeArtifact = await buildTailoredResumeFile({
+            profile: { first_name: 'Иван', last_name: 'Смирнов' },
+            resume: { title: 'Resume 3', plain_text: 'Опыт работы с Java и PostgreSQL.' },
+            fileBaseName: 'Resume3',
+        });
+        expect(unicodeArtifact.mime_type).toBe('application/msword');
+        expect(unicodeArtifact.file_name).toBe('Resume3.doc');
     });
 });

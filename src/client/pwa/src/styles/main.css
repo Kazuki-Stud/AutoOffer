@@ -3894,6 +3894,29 @@ line-height: 1.4;
     color: var(--text-muted);
 }
 
+.doc-file-rename-box {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.doc-file-rename-form {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.doc-file-rename-input {
+    min-width: 140px;
+    max-width: 220px;
+}
+
 .server-env-switch {
     display: inline-flex;
     background: var(--input-bg);

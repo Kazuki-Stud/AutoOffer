@@ -697,7 +697,7 @@ export async function tailorResumeWithClientAi(vacancy, resume, {
         `Whenever adding a missing skill, add it in ALL three places: (1) Skills, (2) the **Stack:** of the matching job in Experience, and (3) a concrete bullet point under that job.`,
         `Whenever removing a bullet point, delete any skill from that job's **Stack:** and from Skills if it relied solely on the removed bullet point.`,
         `Write all tailored_summary, added_bullets, experience_updates, and tailored_plain_text strictly in ${langName}.`,
-        `Return valid JSON {"tailored_summary":"","added_bullets":[],"removed_bullets":[],"experience_updates":[{"job_index":0,"added_bullets":[],"removed_bullets":[],"stack":""}],"tailored_plain_text":"","change_rationale":[]}.`,
+        `Return valid JSON {"tailored_summary":"","added_bullets":[],"removed_bullets":[],"experience_updates":[{"job_index":0,"date_range":"","overview":"","added_bullets":[],"removed_bullets":[],"stack":""}],"tailored_plain_text":"","change_rationale":[]}.`,
     ].join(' ');
     const cleanAdd = sanitizeTextForAi(additionalPrompt, personalData);
     const contextText = resumeContext ? sanitizeTextForAi(JSON.stringify(resumeContext), personalData) : '';

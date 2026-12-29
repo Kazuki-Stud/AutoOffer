@@ -132,8 +132,14 @@
                 </div>
 
                 <template v-if="store.profileResumes.length">
-                    <div v-if="resumeLayoutInfo.summaryDropped" class="status-msg" style="margin-bottom: 8px;">
-                        Summary omitted automatically to fit the 1-page limit.
+                    <div v-if="resumeLayoutInfo.summaryDropped || resumeLayoutInfo.trimmedForPageLimit" class="status-msg" style="margin-bottom: 8px;">
+                        {{
+                            resumeLayoutInfo.summaryDropped && resumeLayoutInfo.trimmedForPageLimit
+                                ? `Summary and trailing bullets compacted to fit ${targetPages}-page limit.`
+                                : resumeLayoutInfo.summaryDropped
+                                    ? 'Summary omitted automatically to fit the 1-page limit.'
+                                    : `Trailing bullets compacted to fit ${targetPages}-page limit.`
+                        }}
                     </div>
                     <DocCarousel
                         v-model:selected-id="selectedResumeId"
@@ -141,7 +147,9 @@
                         :render-html-fn="renderResumeItemHtml"
                         :get-title-fn="(r) => r.title || 'Resume'"
                         :get-subtitle-fn="getResumeSlideSubtitle"
+                        :can-rename-file="true"
                         @update:selected-id="onResumeChanged"
+                        @rename-file="onRenameCarouselResumeFile"
                     />
                     <label v-if="selectedResumeId" class="inline-check apply-remember-check" style="margin-top: 10px;">
                         <input
@@ -358,27 +366,45 @@
                                 <option :value="1">1 Page Max</option>
                                 <option :value="2">2 Pages Max</option>
                             </select>
+                            <button
+                                type="button"
+                                class="secondary-btn btn-xs"
+                                :class="{ active: useTailoredForApplication }"
+                                :aria-pressed="useTailoredForApplication ? 'true' : 'false'"
+                                @click="useTailoredForApplication = !useTailoredForApplication"
+                            >
+                                {{ useTailoredForApplication ? '✓ Using for Apply' : 'Use for Apply' }}
+                            </button>
                             <DocExportMenu @export="exportTailoredResume" />
-                            <button type="button" class="primary-btn btn-xs" aria-label="Save as New Variant" @click="saveTailoredResumeAsVariant">
+                            <button type="button" class="primary-btn btn-xs" aria-label="Save as New Variant" @click="saveTailoredResumeAsVariant()">
                                 Save
                             </button>
                         </div>
                     </div>
 
-                    <div v-if="tailoredLayoutInfo.summaryDropped" class="status-msg">
-                        Summary omitted automatically to fit the 1-page limit.
+                    <div v-if="tailoredLayoutInfo.summaryDropped || tailoredLayoutInfo.trimmedForPageLimit" class="status-msg">
+                        {{
+                            tailoredLayoutInfo.summaryDropped && tailoredLayoutInfo.trimmedForPageLimit
+                                ? `Summary and trailing bullets compacted to fit ${targetPages}-page limit.`
+                                : tailoredLayoutInfo.summaryDropped
+                                    ? 'Summary omitted automatically to fit the 1-page limit.'
+                                    : `Trailing bullets compacted to fit ${targetPages}-page limit.`
+                        }}
                     </div>
                     <DocPreviewFrame
                         :html="tailoredLayoutInfo.html"
-                        :title="`${activeResume?.title || 'Resume'} · Tailored`"
+                        :title="reviewResume?.title || activeResume?.title || 'Resume'"
                         :subtitle="`Added lines highlighted · ${tailoredCvMetrics.similarityPct}% similar`"
+                        :file-name="predictedTailoredFileMeta.file_name || ''"
+                        :can-rename-file="Boolean(predictedTailoredFileMeta.file_name)"
                         frame-title="Tailored Resume PDF Preview"
+                        @rename-file="onRenameReviewResumeFile"
                     />
 
                     <details v-if="tailoredCvResult.structured?.experience?.length" class="apply-dropdown">
                         <summary class="apply-dropdown-summary">
-                            <span>Experience Bullets &amp; Skill-Stack Sync</span>
-                            <span class="status-msg">Remove a bullet to prune reliant skills</span>
+                            <span>Experience Dates, Bullets &amp; Skill-Stack Sync</span>
+                            <span class="status-msg">Edit dates or remove bullets; click Save anytime to update</span>
                         </summary>
                         <div class="apply-dropdown-body">
                             <div
@@ -388,8 +414,16 @@
                             >
                                 <div class="aa-item-head">
                                     <strong>{{ exp.role }}</strong>
-                                    <span v-if="exp.stack" class="status-msg"><strong>Stack:</strong> {{ exp.stack }}</span>
+                                    <input
+                                        type="text"
+                                        class="inline-notes-input"
+                                        :value="exp.dateRange || ''"
+                                        :aria-label="`Date range for ${exp.role}`"
+                                        placeholder="e.g. Jan 2023 – Present"
+                                        @change="updateTailoredJobDate(jIdx, $event.target.value)"
+                                    />
                                 </div>
+                                <div v-if="exp.stack" class="status-msg"><strong>Stack:</strong> {{ exp.stack }}</div>
                                 <div v-for="(bullet, bIdx) in exp.bullets" :key="`${jIdx}-${bIdx}`" class="aa-unknown-field-row">
                                     <span class="aa-unknown-field-info">{{ bullet }}</span>
                                     <button
@@ -696,14 +730,51 @@
                     </div>
                 </div>
 
+                <input
+                    ref="reviewFileInput"
+                    type="file"
+                    accept=".pdf,.doc,.docx,.txt,.md"
+                    class="ao-hidden-input"
+                    aria-label="Pick resume file from file manager"
+                    @change="onReviewFilePicked"
+                />
+
                 <div class="apply-submit-docs-grid ao-section-spaced">
                     <div>
                         <div class="doc-preview-toolbar">
-                            <strong>Resume</strong>
-                            <div v-if="activeResume" class="ai-letter-actions">
-                                <div v-if="resumeUsedInfo.hasFile" class="view-mode-toggle" role="group" aria-label="Resume submission payload">
+                            <div class="ai-score-summary">
+                                <strong>Resume</strong>
+                                <span v-if="isUsingTailoredInReview" class="ao-pill" data-status="complete">Modified</span>
+                            </div>
+                            <div class="ai-letter-actions">
+                                <button
+                                    type="button"
+                                    class="secondary-btn btn-xs"
+                                    aria-label="Choose resume file from file manager"
+                                    @click="triggerReviewFilePicker"
+                                >
+                                    Pick File
+                                </button>
+                                <button
+                                    v-if="reviewResumeUsedInfo.hasFile"
+                                    type="button"
+                                    class="secondary-btn btn-xs"
+                                    aria-label="Download attached resume file"
+                                    @click="downloadReviewResumeFile"
+                                >
+                                    Download
+                                </button>
+                                <div v-if="tailoredCvResult" class="view-mode-toggle" role="group" aria-label="Choose original or tailored resume">
+                                    <button type="button" class="view-mode-btn" :class="{ active: isUsingTailoredInReview }" @click="useTailoredForApplication = true">
+                                        Modified
+                                    </button>
+                                    <button type="button" class="view-mode-btn" :class="{ active: !isUsingTailoredInReview }" @click="useTailoredForApplication = false">
+                                        Original
+                                    </button>
+                                </div>
+                                <div v-if="reviewResumeUsedInfo.hasFile" class="view-mode-toggle" role="group" aria-label="Resume submission payload">
                                     <button type="button" class="view-mode-btn" :class="{ active: reviewResumePayload === 'file' }" @click="reviewResumePayload = 'file'">
-                                        {{ resumeUsedInfo.kind }} File
+                                        {{ reviewResumeUsedInfo.kind }} File
                                     </button>
                                     <button type="button" class="view-mode-btn" :class="{ active: reviewResumePayload === 'text' }" @click="reviewResumePayload = 'text'">
                                         Plain Text
@@ -717,21 +788,24 @@
                                         Plain Text
                                     </button>
                                 </div>
-                                <DocExportMenu @export="exportSelectedResume" />
+                                <DocExportMenu v-if="reviewResume" @export="exportReviewResume" />
                             </div>
                         </div>
-                        <template v-if="activeResume">
+                        <template v-if="reviewResume">
                             <DocPreviewFrame
-                                v-if="reviewResumePayload === 'file' || (!resumeUsedInfo.hasFile && !reviewResumeTextPreview)"
-                                :html="resumeLayoutInfo.html"
-                                :title="activeResume.title || 'Resume'"
-                                :subtitle="reviewResumePayload === 'file' ? `Will upload file: ${activeResume.file_name} (${resumeUsedInfo.kind}) — distinct from Plain Text` : 'Formatted preview — Plain Text will be used (no file attached)'"
+                                v-if="reviewResumePayload === 'file' || (!reviewResumeUsedInfo.hasFile && !reviewResumeTextPreview)"
+                                :html="reviewResumeLayoutInfo.html"
+                                :title="reviewResume.title || 'Resume'"
+                                :subtitle="reviewResumePayload === 'file' ? `Will upload file: ${reviewResume.file_name} (${reviewResumeUsedInfo.kind}) — distinct from Plain Text` : 'Formatted preview — Plain Text will be used (no file attached)'"
+                                :file-name="reviewResume.file_name || ''"
+                                :can-rename-file="Boolean(reviewResumeUsedInfo.hasFile)"
                                 frame-title="Submit Resume Preview"
+                                @rename-file="onRenameReviewResumeFile"
                             />
                             <div v-else class="ai-letter-panel">
-                                <pre class="ai-history-response">{{ activeResume.plain_text || '(No plain text stored)' }}</pre>
+                                <pre class="ai-history-response">{{ reviewResume.plain_text || '(No plain text stored)' }}</pre>
                                 <span class="status-msg">
-                                    {{ resumeUsedInfo.hasFile ? `Will use Plain Text only (${activeResume.file_name} skipped)` : 'Will use Plain Text (no file attached)' }}
+                                    {{ reviewResumeUsedInfo.hasFile ? `Will use Plain Text only (${reviewResume.file_name} skipped)` : 'Will use Plain Text (no file attached)' }}
                                 </span>
                             </div>
                         </template>
@@ -874,6 +948,7 @@ import {
     RESUME_TEMPLATES,
 } from '../services/documentTemplates.js';
 import {
+    buildTailoredResumeFile,
     exportCoverLetterAsMarkdown,
     exportCoverLetterAsPdf,
     exportCoverLetterAsWord,
@@ -904,6 +979,7 @@ const router = useRouter();
 const store = useAppStore();
 
 const resumeFileInput = ref(null);
+const reviewFileInput = ref(null);
 const coverFileInput = ref(null);
 
 const selectedVacancyId = ref('');
@@ -986,6 +1062,10 @@ const cvStrategy = ref('add_same_skill_bullets');
 const cvAdditionalPrompt = ref('');
 const cvSessionId = ref(null);
 const tailoredCvResult = ref(null);
+const useTailoredForApplication = ref(false);
+const tailoredSavedVariantId = ref('');
+const customTailoredFileName = ref('');
+const skipNextResumeReload = ref(false);
 const selectedResumeTemplate = ref('classic_ats');
 const targetPages = ref(0);
 const letterTemplateStyle = ref('formal_corporate');
@@ -1038,7 +1118,71 @@ function detectDocFormatTag(doc, textFallback = '') {
     return { kind: 'None', detail: 'None', hasFile: false };
 }
 
+const isUsingTailoredInReview = computed(() => Boolean(useTailoredForApplication.value && tailoredCvResult.value && activeResume.value));
+
+function nextNaturalResumeInfo() {
+    const existingTitles = new Set(
+        store.profileResumes.map((r) => String(r.title || '').trim().toLowerCase())
+    );
+    const existingFiles = new Set(
+        store.profileResumes.map((r) => String(r.file_name || '').replace(/\.[^.]+$/, '').trim().toLowerCase())
+    );
+    let n = Math.max(2, store.profileResumes.length + 1);
+    while (existingTitles.has(`resume ${n}`) || existingFiles.has(`resume${n}`)) {
+        n++;
+    }
+    return { title: `Resume ${n}`, fileBase: `Resume${n}` };
+}
+
+const predictedTailoredFileMeta = computed(() => {
+    const resume = activeResume.value;
+    const tailored = tailoredCvResult.value;
+    if (!resume || !tailored) return { file_name: '', mime_type: '' };
+    if (tailoredSavedVariantId.value && tailoredSavedVariantId.value === resume.id && resume.file_name) {
+        return { file_name: resume.file_name, mime_type: resume.mime_type || 'application/pdf' };
+    }
+    const sample = `${activeProfileObj.value?.first_name || ''} ${activeProfileObj.value?.last_name || ''} ${tailored.tailored_plain_text || ''}`;
+    const isAsciiLatin = /^[\t\n\r\x20-\x7E\xA0-\xFF]*$/.test(
+        sample.replace(/[\u2022\u25CF\u25AA\u2013\u2014\u2018\u2019\u201C\u201D\u00A0]/g, '-')
+    );
+    const defaultExt = isAsciiLatin ? '.pdf' : '.doc';
+    const defaultMime = isAsciiLatin ? 'application/pdf' : 'application/msword';
+    if (customTailoredFileName.value) {
+        const stem = customTailoredFileName.value.replace(/\.[^.]+$/, '');
+        return { file_name: `${stem}${defaultExt}`, mime_type: defaultMime };
+    }
+    const natural = nextNaturalResumeInfo();
+    return { file_name: `${natural.fileBase}${defaultExt}`, mime_type: defaultMime };
+});
+
+const reviewResume = computed(() => {
+    const base = activeResume.value;
+    if (!base) return null;
+    if (!isUsingTailoredInReview.value) return base;
+    const tailored = tailoredCvResult.value;
+    const displayTitle =
+        tailoredSavedVariantId.value && tailoredSavedVariantId.value === base.id
+            ? base.title
+            : nextNaturalResumeInfo().title;
+    return {
+        ...base,
+        title: displayTitle,
+        summary: tailored.tailored_summary || base.summary,
+        plain_text: tailored.tailored_plain_text,
+        skills: tailored.structured?.skills || base.skills || [],
+        file_name: predictedTailoredFileMeta.value.file_name || base.file_name || null,
+        mime_type: predictedTailoredFileMeta.value.mime_type || base.mime_type || null,
+    };
+});
+
+const reviewResumeLayoutInfo = computed(() => {
+    if (!reviewResume.value) return { html: '', estimatedPages: 1, summaryDropped: false };
+    if (isUsingTailoredInReview.value) return tailoredLayoutInfo.value;
+    return resumeLayoutInfo.value;
+});
+
 const resumeUsedInfo = computed(() => detectDocFormatTag(activeResume.value, activeResume.value?.plain_text));
+const reviewResumeUsedInfo = computed(() => detectDocFormatTag(reviewResume.value, reviewResume.value?.plain_text));
 
 const coverUsedInfo = computed(() => {
     if (coverLetterFileName.value) {
@@ -1056,7 +1200,7 @@ function getResumeSlideSubtitle(r) {
 }
 
 watch(
-    () => resumeUsedInfo.value.hasFile,
+    () => reviewResumeUsedInfo.value.hasFile,
     (hasFile) => {
         reviewResumePayload.value = hasFile ? 'file' : 'text';
     },
@@ -1517,16 +1661,21 @@ watch(
     { immediate: true }
 );
 
-function applyProfileRememberedDefaults() {
+function applyProfileRememberedDefaults({ forceResumeDefault = false } = {}) {
     const pid = activeProfileId.value;
     const defs = store.getProfileApplyDefaults(pid);
 
+    const hasValidSelected = Boolean(
+        selectedResumeId.value && store.profileResumes.some((r) => r.id === selectedResumeId.value)
+    );
     if (defs.resumeId && store.profileResumes.some((r) => r.id === defs.resumeId)) {
-        selectedResumeId.value = defs.resumeId;
         rememberResume.value = true;
+        if (forceResumeDefault || !hasValidSelected) {
+            selectedResumeId.value = defs.resumeId;
+        }
     } else {
         rememberResume.value = false;
-        if (!selectedResumeId.value || !store.profileResumes.some((r) => r.id === selectedResumeId.value)) {
+        if (forceResumeDefault || !hasValidSelected) {
             selectedResumeId.value = store.activeResumeId || store.profileResumes[0]?.id || '';
         }
     }
@@ -1570,8 +1719,9 @@ function applyProfileRememberedDefaults() {
 
 watch(
     () => [activeProfileId.value, store.activeResumeId, store.profileResumes],
-    () => {
-        applyProfileRememberedDefaults();
+    ([nextPid], prev) => {
+        const profileChanged = Boolean(prev && nextPid !== prev[0]);
+        applyProfileRememberedDefaults({ forceResumeDefault: profileChanged });
     },
     { immediate: true }
 );
@@ -1582,7 +1732,10 @@ watch(
         currentStep.value = 1;
         showResumeUploader.value = false;
         showCoverUploader.value = false;
-        applyProfileRememberedDefaults();
+        useTailoredForApplication.value = false;
+        tailoredSavedVariantId.value = '';
+        customTailoredFileName.value = '';
+        applyProfileRememberedDefaults({ forceResumeDefault: true });
     },
     { immediate: true }
 );
@@ -1590,6 +1743,11 @@ watch(
 watch(
     () => [activeVacancy.value?.id, selectedResumeId.value],
     async () => {
+        if (skipNextResumeReload.value) {
+            skipNextResumeReload.value = false;
+            refreshAnalyzer();
+            return;
+        }
         analysisResult.value = null;
         letterStatus.value = '';
         applyStatus.value = '';
@@ -2151,22 +2309,54 @@ async function runCvTailoring() {
         }
 
         tailoredCvResult.value = res;
+        useTailoredForApplication.value = true;
+        tailoredSavedVariantId.value = '';
+        customTailoredFileName.value = '';
         tailoredAnalysisResult.value = analyzeVacancyAndResume(
             vac,
             {
                 ...resume,
                 summary: res.tailored_summary || resume.summary,
                 plain_text: res.tailored_plain_text,
+                skills: res.structured?.skills || resume.skills || [],
             },
             { profile: activeProfileObj.value, templateId: selectedResumeTemplate.value }
         );
-        store.notify('CV tailored — inspect the doc preview and updated score below.', 'success');
+        store.notify('CV tailored and selected for your application.', 'success');
     } catch (err) {
         store.notify(formatAiError('CV Tailoring', err), 'error', 6000);
     } finally {
         tailoringCv.value = false;
         aiStageLabel.value = '';
     }
+}
+
+function updateTailoredJobDate(jobIndex, nextDateRange) {
+    const resume = activeResume.value;
+    const vac = activeVacancy.value;
+    if (!tailoredCvResult.value?.structured || !resume || !vac) return;
+    const cloned = structuredClone(JSON.parse(JSON.stringify(tailoredCvResult.value.structured)));
+    const exp = cloned.experience?.[jobIndex];
+    if (!exp) return;
+    exp.dateRange = String(nextDateRange || '').trim();
+    const nextSerialized = serializeResumeStructure(cloned);
+    const nextResult = {
+        ...tailoredCvResult.value,
+        structured: cloned,
+        tailored_plain_text: nextSerialized,
+    };
+    tailoredCvResult.value = nextResult;
+    useTailoredForApplication.value = true;
+    tailoredAnalysisResult.value = analyzeVacancyAndResume(
+        vac,
+        {
+            ...resume,
+            summary: nextResult.tailored_summary || resume.summary,
+            plain_text: nextResult.tailored_plain_text,
+            skills: cloned.skills || [],
+        },
+        { profile: activeProfileObj.value, templateId: selectedResumeTemplate.value }
+    );
 }
 
 function removeTailoredBullet(jobIndex, bulletIndex) {
@@ -2180,6 +2370,7 @@ function removeTailoredBullet(jobIndex, bulletIndex) {
         tailored_plain_text: res.serializedText,
     };
     tailoredCvResult.value = nextResult;
+    useTailoredForApplication.value = true;
     tailoredAnalysisResult.value = analyzeVacancyAndResume(
         vac,
         {
@@ -2201,6 +2392,9 @@ async function resetCvSession() {
     }
     cvSessionId.value = null;
     tailoredCvResult.value = null;
+    useTailoredForApplication.value = false;
+    tailoredSavedVariantId.value = '';
+    customTailoredFileName.value = '';
     tailoredAnalysisResult.value = null;
     selectedMissingSkills.value = new Set();
     selectedIssueIds.value = new Set();
@@ -2224,20 +2418,205 @@ async function onCoverHeaderReset() {
     applySelectedCoverTemplate(true);
 }
 
-async function saveTailoredResumeAsVariant() {
+async function saveTailoredResumeAsVariant({ silent = false } = {}) {
     const resume = activeResume.value;
     const tailored = tailoredCvResult.value;
-    if (!resume || !tailored) return;
-    await store.saveResume({
-        id: newId(),
+    if (!resume || !tailored) return null;
+
+    const existingVariant = tailoredSavedVariantId.value
+        ? store.profileResumes.find((r) => r.id === tailoredSavedVariantId.value)
+        : null;
+    const targetId = existingVariant ? existingVariant.id : newId();
+
+    const natural = nextNaturalResumeInfo();
+    const chosenFileBase = customTailoredFileName.value
+        ? customTailoredFileName.value.replace(/\.[^.]+$/, '')
+        : (existingVariant?.file_name ? existingVariant.file_name.replace(/\.[^.]+$/, '') : natural.fileBase);
+    const variantTitle = existingVariant?.title || (customTailoredFileName.value
+        ? customTailoredFileName.value.replace(/\.[^.]+$/, '').slice(0, 150)
+        : natural.title);
+    const variantSkills = tailored.structured?.skills || resume.skills || [];
+    const variantPayload = {
+        id: targetId,
         profile_id: resume.profile_id,
-        title: `${resume.title} · Tailored (${activeVacancy.value?.full_position_name || 'Role'})`.slice(0, 150),
+        title: variantTitle,
         summary: tailored.tailored_summary || resume.summary || null,
         plain_text: tailored.tailored_plain_text,
-        skills: resume.skills || [],
+        skills: variantSkills,
+    };
+    const fileArtifact = await buildTailoredResumeFile({
+        profile: activeProfileObj.value || {},
+        templateId: selectedResumeTemplate.value,
+        targetPages: targetPages.value,
+        structuredOverride: tailored.structured || null,
+        resume: variantPayload,
+        fileBaseName: chosenFileBase,
     });
-    selectedResumeId.value = store.activeResumeId || '';
-    store.notify('Saved tailored CV as a new local resume variant.', 'success');
+    await store.saveResume(variantPayload, {
+        file_name: fileArtifact.file_name,
+        mime_type: fileArtifact.mime_type,
+        file_data_b64: fileArtifact.file_data_b64,
+        clear_file: false,
+    });
+    skipNextResumeReload.value = true;
+    selectedResumeId.value = store.activeResumeId || targetId;
+    tailoredSavedVariantId.value = store.activeResumeId || targetId;
+    customTailoredFileName.value = fileArtifact.file_name;
+    useTailoredForApplication.value = true;
+    if (!silent) {
+        store.notify(
+            existingVariant
+                ? `Updated "${variantTitle}" (${fileArtifact.file_name}). Keep editing anytime.`
+                : `Saved "${variantTitle}" (${fileArtifact.file_name}). Keep editing anytime.`,
+            'success'
+        );
+    }
+    return store.activeResumeId || targetId;
+}
+
+function triggerReviewFilePicker() {
+    reviewFileInput.value?.click();
+}
+
+async function onReviewFilePicked(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+        store.notify(`File "${file.name}" exceeds the 10 MB limit.`, 'error');
+        return;
+    }
+    try {
+        const b64 = await fileToBase64(file);
+        const extracted = await extractTextFromFile(file).catch(() => ({ text: '', method: 'none' }));
+        const text = extracted.text || '';
+        const detectedSkills = text ? detectSkillsFromText(text) : [];
+        const profId = activeProfileId.value || (await ensureDefaultProfile()).id;
+        store.activeProfileId = profId;
+
+        const baseTitle = file.name.replace(/\.[^.]+$/, '').slice(0, 150) || nextNaturalResumeInfo().title;
+        let uniqueTitle = baseTitle;
+        if (store.profileResumes.some((r) => r.title && r.title.trim().toLowerCase() === uniqueTitle.toLowerCase())) {
+            uniqueTitle = `${baseTitle} (${nextNaturalResumeInfo().title})`.slice(0, 150);
+        }
+
+        const existingByName = store.profileResumes.find(
+            (r) => r.file_name && r.file_name.trim().toLowerCase() === file.name.trim().toLowerCase()
+        );
+        if (existingByName) {
+            skipNextResumeReload.value = true;
+            selectedResumeId.value = existingByName.id;
+            useTailoredForApplication.value = false;
+            reviewResumePayload.value = 'file';
+            store.notify(`Selected existing resume "${existingByName.file_name}".`, 'info');
+            return;
+        }
+
+        await store.saveResume(
+            {
+                id: newId(),
+                profile_id: profId,
+                title: uniqueTitle,
+                summary: null,
+                plain_text: text.trim() || `Attached file: ${file.name}`,
+                skills: detectedSkills,
+            },
+            {
+                file_name: file.name,
+                mime_type: file.type || 'application/octet-stream',
+                file_data_b64: b64,
+                clear_file: false,
+            }
+        );
+        skipNextResumeReload.value = true;
+        selectedResumeId.value = store.activeResumeId || '';
+        useTailoredForApplication.value = false;
+        reviewResumePayload.value = 'file';
+        store.notify(`Attached "${file.name}" for this application.`, 'success');
+    } catch (err) {
+        logger.error('ReviewApplyPage.onReviewFilePicked', err);
+        store.notify(`Could not attach "${file.name}": ${err.message}`, 'error');
+    }
+}
+
+async function downloadReviewResumeFile() {
+    const r = reviewResume.value;
+    if (!r) return;
+    try {
+        if (isUsingTailoredInReview.value) {
+            const artifact = await buildTailoredResumeFile({
+                profile: activeProfileObj.value || {},
+                templateId: selectedResumeTemplate.value,
+                targetPages: targetPages.value,
+                structuredOverride: tailoredCvResult.value?.structured || null,
+                resume: r,
+                fileBaseName: (r.file_name || 'Resume2').replace(/\.[^.]+$/, ''),
+            });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(artifact.blob);
+            a.download = r.file_name || artifact.file_name;
+            a.click();
+            URL.revokeObjectURL(a.href);
+            return;
+        }
+        const row = await db.resumes.get(r.id);
+        if (row?.file_data) {
+            const blob = row.file_data instanceof Blob
+                ? row.file_data
+                : new Blob([row.file_data], { type: row.mime_type || 'application/octet-stream' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = row.file_name || 'Resume.pdf';
+            a.click();
+            URL.revokeObjectURL(a.href);
+        } else if (row?.file_data_b64 || r.file_data_b64) {
+            const blob = base64ToBlob(row?.file_data_b64 || r.file_data_b64, r.mime_type || 'application/pdf');
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = r.file_name || 'Resume.pdf';
+            a.click();
+            URL.revokeObjectURL(a.href);
+        } else {
+            exportSelectedResume('pdf');
+        }
+    } catch (err) {
+        store.notify(`Could not download file: ${err.message}`, 'error');
+    }
+}
+
+async function onRenameReviewResumeFile(newName) {
+    try {
+        if (isUsingTailoredInReview.value && tailoredSavedVariantId.value !== selectedResumeId.value) {
+            customTailoredFileName.value = newName;
+            store.notify(`File name set to "${newName}".`, 'info');
+            return;
+        }
+        if (activeResume.value?.id) {
+            await store.renameResumeFile(activeResume.value.id, newName);
+            customTailoredFileName.value = newName;
+            store.notify(`Renamed attached file to "${newName}".`, 'success');
+        }
+    } catch (err) {
+        store.notify(err.message, 'error');
+    }
+}
+
+async function onRenameCarouselResumeFile({ item, fileName }) {
+    if (!item?.id) return;
+    try {
+        await store.renameResumeFile(item.id, fileName);
+        store.notify(`Renamed attached file to "${fileName}".`, 'success');
+    } catch (err) {
+        store.notify(err.message, 'error');
+    }
+}
+
+function exportReviewResume(format) {
+    if (isUsingTailoredInReview.value) {
+        exportTailoredResume(format);
+    } else {
+        exportSelectedResume(format);
+    }
 }
 
 function exportTailoredResume(format) {
@@ -2632,6 +3011,9 @@ async function executeAutofill(reuseTabId = null) {
     filling.value = true;
     applyStatus.value = submissionMode.value === 'manual' ? 'Opening application page...' : 'Opening tab & autofilling form...';
     try {
+        if (isUsingTailoredInReview.value && tailoredSavedVariantId.value !== selectedResumeId.value) {
+            await saveTailoredResumeAsVariant({ silent: true });
+        }
         await saveLetterDraft(false).catch((err) => logger.warn('ReviewApplyPage.executeAutofill', 'Could not persist draft before autofill', err));
         const p = activeProfileObj.value || {};
         const res = await callExtension(
@@ -2678,6 +3060,9 @@ async function confirmAndSubmit() {
             logger.warn('ReviewApplyPage.confirmAndSubmit', 'Could not persist cover letter draft', err);
             return coverLetterId.value;
         });
+        if (isUsingTailoredInReview.value && tailoredSavedVariantId.value !== selectedResumeId.value) {
+            await saveTailoredResumeAsVariant({ silent: true });
+        }
         const score = matchResult.value?.score != null ? Math.round(Number(matchResult.value.score)) : null;
         if (store.isExtensionConnected) {
             const created = await callExtension('create_application', {

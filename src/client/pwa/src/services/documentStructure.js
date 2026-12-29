@@ -325,24 +325,26 @@ export function parseResumeStructure(rawText, { summary = '', skills = [], profi
     };
 }
 
-export function estimateResumePageCount(structured, templateId = 'classic_ats') {
+export function estimateResumePageCount(structured, templateId = 'classic_ats', targetPages = 0) {
     if (!structured) return 1;
+    const isDenseTarget = Number(targetPages) > 0;
+    const charsPerLine = isDenseTarget ? 104 : 92;
     let lines = 4;
     if (structured.summary) {
-        lines += 2 + Math.ceil(structured.summary.length / 92);
+        lines += 2 + Math.ceil(structured.summary.length / charsPerLine);
     }
     if (structured.skillGroups?.length) {
         lines += 2 + structured.skillGroups.length;
     } else if (structured.skills?.length) {
-        lines += 2 + Math.ceil(structured.skills.join(', ').length / 92);
+        lines += 2 + Math.ceil(structured.skills.join(', ').length / charsPerLine);
     }
     if (structured.experience?.length) {
         lines += 2;
         for (const exp of structured.experience) {
             lines += 2;
-            if (exp.overview) lines += Math.ceil(exp.overview.length / 92);
+            if (exp.overview) lines += Math.ceil(exp.overview.length / charsPerLine);
             for (const b of exp.bullets || []) {
-                lines += Math.max(1, Math.ceil(b.length / 86));
+                lines += Math.max(1, Math.ceil(b.length / (charsPerLine - 6)));
             }
             if (exp.stack) lines += 1;
         }
@@ -350,7 +352,7 @@ export function estimateResumePageCount(structured, templateId = 'classic_ats') 
     if (structured.unstructured?.length) {
         lines += 2;
         for (const u of structured.unstructured) {
-            lines += Math.max(1, Math.ceil(u.length / 88));
+            lines += Math.max(1, Math.ceil(u.length / charsPerLine));
         }
     }
     if (structured.education?.length) {
@@ -362,8 +364,60 @@ export function estimateResumePageCount(structured, templateId = 'classic_ats') 
     for (const o of structured.other || []) {
         lines += 2 + (o.lines?.length || 0);
     }
-    const capacityPerPage = templateId === 'compact_executive' ? 54 : 46;
+    let capacityPerPage = templateId === 'compact_executive' ? 54 : 46;
+    if (isDenseTarget) capacityPerPage += 14;
     return Math.max(1, Math.ceil(lines / capacityPerPage));
+}
+
+export function fitResumeToTargetPages(structured, templateId = 'classic_ats', targetPages = 0) {
+    const limit = Number(targetPages) || 0;
+    const fitted = cloneResumeStructure(structured);
+    let summaryDropped = false;
+    let trimmedForPageLimit = false;
+    if (limit <= 0) {
+        return { structured: fitted, estimatedPages: estimateResumePageCount(fitted, templateId, 0), summaryDropped, trimmedForPageLimit };
+    }
+
+    let pages = estimateResumePageCount(fitted, templateId, limit);
+    if (pages > limit && limit === 1 && fitted.summary) {
+        fitted.summary = '';
+        summaryDropped = true;
+        pages = estimateResumePageCount(fitted, templateId, limit);
+    }
+
+    let guard = 0;
+    while (pages > limit && guard < 200) {
+        guard++;
+        if (fitted.other?.length) {
+            fitted.other.pop();
+            trimmedForPageLimit = true;
+        } else if (fitted.unstructured?.length > 3) {
+            fitted.unstructured.pop();
+            trimmedForPageLimit = true;
+        } else {
+            const candidateJob = [...(fitted.experience || [])]
+                .reverse()
+                .find((exp) => (exp.bullets || []).length > 2)
+                || [...(fitted.experience || [])].reverse().find((exp) => (exp.bullets || []).length > 1);
+            if (candidateJob) {
+                candidateJob.bullets.pop();
+                trimmedForPageLimit = true;
+            } else if (fitted.summary) {
+                fitted.summary = '';
+                summaryDropped = true;
+            } else {
+                break;
+            }
+        }
+        pages = estimateResumePageCount(fitted, templateId, limit);
+    }
+
+    return {
+        structured: fitted,
+        estimatedPages: pages,
+        summaryDropped,
+        trimmedForPageLimit,
+    };
 }
 
 export function serializeResumeStructure(structured) {
@@ -560,8 +614,18 @@ function pruneOrphanedSkillsAfterBulletRemoval(cloned, affectedExp, removedBulle
     }
 }
 
+export function cloneResumeStructure(obj) {
+    if (!obj || typeof obj !== 'object') return obj;
+    if (Array.isArray(obj)) return obj.map(cloneResumeStructure);
+    const out = {};
+    for (const [k, v] of Object.entries(obj)) {
+        out[k] = cloneResumeStructure(v);
+    }
+    return out;
+}
+
 export function removeBulletFromJobAndSyncSkills(origStructured, jobIndex, bulletIndex) {
-    const cloned = structuredClone(origStructured);
+    const cloned = cloneResumeStructure(origStructured);
     const exp = cloned.experience?.[jobIndex];
     if (!exp || !Array.isArray(exp.bullets) || bulletIndex < 0 || bulletIndex >= exp.bullets.length) {
         return { structured: cloned, removedSkills: [], serializedText: serializeResumeStructure(cloned) };
@@ -579,7 +643,7 @@ export function removeBulletFromJobAndSyncSkills(origStructured, jobIndex, bulle
 }
 
 export function mergeTailoredResumeStructure(origStructured, aiOutput = {}, personalData = null, options = {}) {
-    const cloned = structuredClone(origStructured);
+    const cloned = cloneResumeStructure(origStructured);
     const addedHighlightLines = new Set();
     const requestedAddedSkills = Array.isArray(options?.requestedAddedSkills)
         ? options.requestedAddedSkills.map((s) => String(s).trim()).filter(Boolean)
@@ -630,6 +694,21 @@ export function mergeTailoredResumeStructure(origStructured, aiOutput = {}, pers
         const targetExp = cloned.experience?.[idx] || cloned.experience?.[0] || null;
         if (!targetExp) continue;
 
+        const nextDate = sanitizeTextForAi(upd.date_range || upd.dateRange || '', personalData).trim();
+        if (nextDate && nextDate !== targetExp.dateRange) {
+            targetExp.dateRange = nextDate;
+            addedHighlightLines.add(nextDate);
+        }
+        const nextRole = sanitizeTextForAi(upd.role || '', personalData).trim();
+        if (nextRole && nextRole !== targetExp.role) {
+            targetExp.role = nextRole;
+        }
+        const nextOverview = sanitizeTextForAi(upd.overview || '', personalData).trim();
+        if (nextOverview && nextOverview !== targetExp.overview) {
+            targetExp.overview = nextOverview;
+            addedHighlightLines.add(nextOverview);
+        }
+
         for (const rem of upd.removed_bullets || []) {
             const cleanRem = sanitizeTextForAi(String(rem || '').replace(/^[•\-*]\s+/, '').trim(), personalData);
             const bIdx = targetExp.bullets.findIndex((b) => b.toLowerCase() === cleanRem.toLowerCase());
@@ -675,12 +754,24 @@ export function mergeTailoredResumeStructure(origStructured, aiOutput = {}, pers
             }
         }
         if (aiParsed.experience.length && cloned.experience.length) {
-            for (const aiExp of aiParsed.experience) {
-                const matchExp = cloned.experience.find((e) =>
+            for (let aiIdx = 0; aiIdx < aiParsed.experience.length; aiIdx++) {
+                const aiExp = aiParsed.experience[aiIdx];
+                let matchExp = cloned.experience.find((e) =>
                     e.role.toLowerCase().includes(aiExp.role.slice(0, 15).toLowerCase()) ||
                     aiExp.role.toLowerCase().includes(e.role.slice(0, 15).toLowerCase())
                 );
+                if (!matchExp && aiParsed.experience.length === cloned.experience.length) {
+                    matchExp = cloned.experience[aiIdx];
+                }
                 if (matchExp) {
+                    if (aiExp.dateRange && aiExp.dateRange !== matchExp.dateRange) {
+                        matchExp.dateRange = aiExp.dateRange;
+                        addedHighlightLines.add(aiExp.dateRange);
+                    }
+                    if (aiExp.overview && aiExp.overview !== matchExp.overview) {
+                        matchExp.overview = aiExp.overview;
+                        addedHighlightLines.add(aiExp.overview);
+                    }
                     const existingLow = new Set(matchExp.bullets.map((b) => b.toLowerCase()));
                     for (const b of aiExp.bullets) {
                         if (!existingLow.has(b.toLowerCase())) {
@@ -697,6 +788,10 @@ export function mergeTailoredResumeStructure(origStructured, aiOutput = {}, pers
                             addSkillToJobStack(matchExp, sk, addedHighlightLines);
                         }
                     }
+                } else if (aiExp.role && (aiExp.bullets?.length || aiExp.dateRange || aiExp.overview)) {
+                    cloned.experience.push(aiExp);
+                    if (aiExp.dateRange) addedHighlightLines.add(aiExp.dateRange);
+                    for (const b of aiExp.bullets || []) addedHighlightLines.add(b);
                 }
             }
         }

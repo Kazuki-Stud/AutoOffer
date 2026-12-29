@@ -46,6 +46,26 @@
                 <span v-if="currentSubtitle" class="status-msg">{{ currentSubtitle }}</span>
             </div>
 
+            <div v-if="canRenameFile && currentFileName" class="doc-file-rename-box">
+                <form v-if="editingName" class="doc-file-rename-form" @submit.prevent="commitRename">
+                    <input
+                        v-model="draftName"
+                        type="text"
+                        class="inline-notes-input doc-file-rename-input"
+                        aria-label="New file name"
+                        @keydown.escape.prevent="cancelRename"
+                    />
+                    <button type="submit" class="primary-btn btn-xs">Save</button>
+                    <button type="button" class="secondary-btn btn-xs" @click="cancelRename">Cancel</button>
+                </form>
+                <div v-else class="doc-file-rename-form">
+                    <span class="status-msg">File: <code>{{ currentFileName }}</code></span>
+                    <button type="button" class="secondary-btn btn-xs" aria-label="Rename file" @click="startRename">
+                        Rename
+                    </button>
+                </div>
+            </div>
+
             <div v-if="items.length > 1" class="doc-carousel-indicators">
                 <div class="doc-carousel-dots" role="tablist" aria-label="Select document">
                     <button
@@ -75,11 +95,15 @@ const props = defineProps({
     renderHtmlFn: { type: Function, required: true },
     getTitleFn: { type: Function, default: (item) => item?.title || 'Document' },
     getSubtitleFn: { type: Function, default: () => '' },
+    getFileNameFn: { type: Function, default: (item) => item?.file_name || '' },
+    canRenameFile: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['update:selectedId']);
+const emit = defineEmits(['update:selectedId', 'rename-file']);
 
 const currentIndex = ref(0);
+const editingName = ref(false);
+const draftName = ref('');
 let touchStartX = 0;
 
 watch(
@@ -99,9 +123,37 @@ const currentItem = computed(() => props.items[currentIndex.value] || null);
 const currentHtml = computed(() => (currentItem.value ? props.renderHtmlFn(currentItem.value) : ''));
 const currentTitle = computed(() => (currentItem.value ? props.getTitleFn(currentItem.value) : ''));
 const currentSubtitle = computed(() => (currentItem.value ? props.getSubtitleFn(currentItem.value) : ''));
+const currentFileName = computed(() => (currentItem.value ? props.getFileNameFn(currentItem.value) : ''));
+
+function startRename() {
+    draftName.value = currentFileName.value || '';
+    editingName.value = true;
+}
+
+function cancelRename() {
+    editingName.value = false;
+    draftName.value = '';
+}
+
+function commitRename() {
+    if (!currentItem.value) return;
+    const cleaned = draftName.value
+        .replace(/[\\/:*?"<>|]+/g, '_')
+        .replace(/^\.+/, '')
+        .trim();
+    if (!cleaned) return;
+    const extMatch = (currentFileName.value || '').match(/(\.[a-z0-9]+)$/i);
+    const hasExt = /\.[a-z0-9]+$/i.test(cleaned);
+    const finalName = hasExt || !extMatch ? cleaned : `${cleaned}${extMatch[1]}`;
+    editingName.value = false;
+    if (finalName !== currentFileName.value) {
+        emit('rename-file', { item: currentItem.value, fileName: finalName });
+    }
+}
 
 function goTo(idx) {
     if (!props.items.length) return;
+    editingName.value = false;
     const wrapped = (idx + props.items.length) % props.items.length;
     currentIndex.value = wrapped;
     const target = props.items[wrapped];

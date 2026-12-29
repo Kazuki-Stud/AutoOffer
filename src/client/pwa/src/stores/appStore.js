@@ -1101,6 +1101,40 @@ export const useAppStore = defineStore('app', {
             await this.refreshDisplay();
         },
 
+        async renameResumeFile(resumeId, newFileName) {
+            const cleanName = String(newFileName || '').trim();
+            if (!resumeId || !cleanName) throw new Error('File name cannot be empty.');
+            const target = this.profileResumes.find((r) => r.id === resumeId) || (await db.resumes.get(resumeId));
+            if (!target) throw new Error('Resume not found.');
+            const duplicates = this.profileResumes.filter((r) => r.profile_id === target.profile_id && r.id !== resumeId);
+            if (duplicates.some((r) => r.file_name && r.file_name.trim().toLowerCase() === cleanName.toLowerCase())) {
+                throw new Error(`A resume with file "${cleanName}" already exists for this profile.`);
+            }
+            if (this.isExtensionConnected) {
+                let skillNames = Array.isArray(target.skills) ? target.skills : [];
+                if (!skillNames.length && Array.isArray(target.skill_ids) && target.skill_ids.length) {
+                    const rows = await db.skills.bulkGet(target.skill_ids);
+                    skillNames = rows.filter(Boolean).map((s) => s.name);
+                }
+                await callExtension('save_resume', {
+                    resume: {
+                        id: target.id,
+                        profile_id: target.profile_id,
+                        title: target.title,
+                        summary: target.summary || null,
+                        plain_text: target.plain_text,
+                        skills: skillNames,
+                        file_name: cleanName,
+                        mime_type: target.mime_type || 'application/pdf',
+                    },
+                });
+            }
+            await db.resumes.update(resumeId, { file_name: cleanName, updated_at: nowIso() });
+            await this.loadResumes();
+            await this.refreshDisplay();
+            return cleanName;
+        },
+
         async attachFileToResume(resumeId, profileId, pendingFile) {
             const targetProfileId = profileId || this.activeProfileId || (await ensureDefaultProfile()).id;
             let existing = resumeId ? await db.resumes.get(resumeId) : null;

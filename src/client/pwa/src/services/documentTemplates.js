@@ -1,5 +1,5 @@
 import { escapeHtml } from '../utils/helpers.js';
-import { estimateResumePageCount, parseResumeStructure } from './documentStructure.js';
+import { cloneResumeStructure, fitResumeToTargetPages, parseResumeStructure } from './documentStructure.js';
 
 export const RESUME_TEMPLATES = [
     { id: 'classic_ats', label: 'Classic ATS (Single-Column)' },
@@ -142,20 +142,18 @@ export function evaluateResumeLayout({
         : new Set(Array.isArray(highlightAddedLines) ? highlightAddedLines : []);
 
     const rawParsed = structuredOverride
-        ? structuredClone(structuredOverride)
+        ? cloneResumeStructure(structuredOverride)
         : parseResumeStructure(plainText, {
             summary,
             skills,
             profile,
         });
 
-    let estimatedPages = estimateResumePageCount(rawParsed, templateId);
-    let summaryDropped = false;
-    if (Number(targetPages) === 1 && estimatedPages > 1 && rawParsed.summary) {
-        rawParsed.summary = '';
-        summaryDropped = true;
-        estimatedPages = estimateResumePageCount(rawParsed, templateId);
-    }
+    const fitRes = fitResumeToTargetPages(rawParsed, templateId, targetPages);
+    Object.assign(rawParsed, fitRes.structured);
+    const estimatedPages = fitRes.estimatedPages;
+    const summaryDropped = fitRes.summaryDropped;
+    const trimmedForPageLimit = fitRes.trimmedForPageLimit;
 
     const langSample = [
         rawParsed.jobTitle,
@@ -270,8 +268,8 @@ export function evaluateResumeLayout({
         .map((o) => `<h2>${escapeHtml(o.heading)}</h2>${o.lines.map((l) => `<p>${escapeHtml(l)}</p>`).join('')}`)
         .join('');
 
-    const onePageCss = Number(targetPages) === 1
-        ? `\n  @page { margin: 10mm; }\n  body { padding: 14px; line-height: 1.32; }\n  h2 { margin: 9px 0 4px 0; }\n  .exp-block { margin-bottom: 7px; }`
+    const onePageCss = Number(targetPages) > 0
+        ? `\n  @page { margin: ${Number(targetPages) === 1 ? '8mm' : '10mm'}; }\n  body { padding: ${Number(targetPages) === 1 ? '10px 14px' : '12px 16px'}; line-height: 1.24; }\n  .hero { margin-bottom: 7px; padding-bottom: 5px; }\n  h1 { font-size: 14.5pt; }\n  .subtitle { font-size: 9.8pt; margin-bottom: 2px; }\n  .contact { font-size: 8.2pt; }\n  h2 { font-size: 9pt; margin: 7px 0 3px 0; }\n  p, ul.exp-bullets li, ul.skill-groups-list li, .skill-group, .exp-overview, .exp-stack, .edu-item { font-size: 8.4pt; line-height: 1.24; margin: 1px 0; }\n  .exp-role { font-size: 9.2pt; }\n  .exp-date { font-size: 8.2pt; }\n  .exp-block { margin-bottom: 6px; }\n  ul.exp-bullets, ul.skill-groups-list { margin: 2px 0 3px 0; padding-left: 15px; }`
         : '';
 
     const html = `<!DOCTYPE html>
@@ -297,7 +295,7 @@ export function evaluateResumeLayout({
 </body>
 </html>`;
 
-    return { html, estimatedPages, summaryDropped };
+    return { html, estimatedPages, summaryDropped, trimmedForPageLimit, fittedStructure: rawParsed };
 }
 
 export function buildResumeHtml(options = {}) {
